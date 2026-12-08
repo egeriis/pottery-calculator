@@ -1,0 +1,920 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pottery Planner</title>
+<style>
+:root {
+  --bg: #f6f1ea; --panel: #fffdf9; --ink: #2b2420; --muted: #7a6d63; --line: #e4d9cc;
+  --clay: #b9603a; --clay-fill: #ebbfa8; --water: #4f8fbf; --water-fill: rgba(79,143,191,.22);
+  --ghost: #8a7d72; --grid: #eee6db; --grid-strong: #e0d4c6; --accent: #a8502c; --warn: #b3261e;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1c1815; --panel: #26211d; --ink: #efe6dc; --muted: #a89a8d; --line: #3a322b;
+    --clay: #e08a5f; --clay-fill: #6e3f2b; --water: #79b3dc; --water-fill: rgba(121,179,220,.2);
+    --ghost: #a39689; --grid: #2a2420; --grid-strong: #352d27; --accent: #e08a5f; --warn: #ff8a80;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #1c1815; --panel: #26211d; --ink: #efe6dc; --muted: #a89a8d; --line: #3a322b;
+  --clay: #e08a5f; --clay-fill: #6e3f2b; --water: #79b3dc; --water-fill: rgba(121,179,220,.2);
+  --ghost: #a39689; --grid: #2a2420; --grid-strong: #352d27; --accent: #e08a5f; --warn: #ff8a80;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  display: flex; flex-direction: column;
+}
+header {
+  display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center;
+  padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel);
+}
+h1 { font-size: 16px; margin: 0; font-weight: 650; }
+.name {
+  flex: 1; min-width: 140px; max-width: 320px; font: inherit; color: var(--ink);
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px;
+}
+.spacer { flex: 1; }
+.group { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button {
+  border: 0; background: transparent; padding: 5px 10px; color: var(--muted);
+  cursor: pointer; font: inherit; font-size: 13px;
+}
+.seg button.on { background: var(--ink); color: var(--panel); }
+.seg button[hidden] { display: none; }
+.btn {
+  font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+}
+.btn:hover { border-color: var(--muted); }
+.btn:disabled { opacity: .45; cursor: default; }
+
+main {
+  flex: 1; min-height: 0; display: grid;
+  grid-template-columns: minmax(0, 1fr) 390px;
+}
+.stage { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+  padding: 10px 16px; font-size: 12px; color: var(--muted); min-height: 50px;
+}
+.legend { display: flex; gap: 12px; align-items: center; }
+.legend i { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--clay); vertical-align: middle; margin-right: 4px; }
+.legend i.ghost { border-top: 2px dashed var(--ghost); }
+#canvas { flex: 1; width: 100%; min-height: 0; display: block; touch-action: none; user-select: none; }
+#canvas.locked { touch-action: pan-y; }
+.hint { padding: 6px 16px 12px; font-size: 12px; color: var(--muted); }
+.pt-tools { display: flex; align-items: center; gap: 8px; }
+.pt-tools[hidden] { display: none; }
+.pt-info { color: var(--ink); font-variant-numeric: tabular-nums; }
+
+.side { overflow: auto; border-left: 1px solid var(--line); background: var(--panel); }
+.card { padding: 16px; border-bottom: 1px solid var(--line); }
+.card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+.badge { font-size: 11px; text-transform: none; letter-spacing: 0; color: var(--accent); margin-left: 6px; font-weight: 500; }
+.big { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+.big div { background: var(--bg); border-radius: 10px; padding: 10px 12px; }
+.big .label { font-size: 12px; color: var(--muted); }
+.big .val { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.big .sub { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 4px 0; font-size: 13px; }
+th:first-child, td:first-child { text-align: left; color: var(--muted); font-weight: 400; }
+thead th { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; border-bottom: 1px solid var(--line); }
+td.primary, th.primary { color: var(--ink); font-weight: 600; }
+td.secondary { color: var(--muted); }
+tr.sep td { border-top: 1px solid var(--line); }
+.in { color: var(--water); font-weight: 400; }
+.warn { color: var(--warn); font-size: 12px; margin-top: 8px; }
+.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+.fields .colhead { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; margin-bottom: -4px; }
+.field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 3px; }
+.field input, .field select {
+  width: 100%; font: inherit; font-variant-numeric: tabular-nums; color: var(--ink);
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px;
+}
+.field.inside input { border-color: color-mix(in srgb, var(--water) 45%, var(--line)); }
+.field input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.field .unit { color: var(--muted); }
+.fields hr { grid-column: 1 / -1; border: 0; border-top: 1px solid var(--line); margin: 2px 0; width: 100%; }
+.pts-row { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 12px; color: var(--muted); }
+.pts-row .spacer { flex: 1; }
+.note { font-size: 12px; color: var(--muted); margin: 10px 0 0; }
+.edit-toggle { display: none; }
+
+@media (max-width: 800px) {
+  body { height: auto; }
+  main { display: flex; flex-direction: column; }
+  .side { display: contents; }
+  .card { background: var(--panel); }
+  #results { order: 1; }
+  .stage { order: 2; }
+  #controls { order: 3; }
+  #clay { order: 4; }
+  #canvas { flex: none; height: 62vh; min-height: 320px; }
+  .edit-toggle { display: inline-flex; }
+  .name { max-width: none; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Pottery Planner</h1>
+  <input class="name" id="name" aria-label="Design name" spellcheck="false">
+  <button class="btn" id="saveBtn">Save file</button>
+  <button class="btn" id="loadBtn">Open file</button>
+  <input type="file" id="fileInput" accept=".json,application/json" hidden>
+  <div class="spacer"></div>
+  <div class="group">Volume
+    <div class="seg" data-key="volUnit"><button data-v="ml">ml</button><button data-v="floz">fl oz</button></div>
+  </div>
+  <div class="group">Weight
+    <div class="seg" data-key="wUnit"><button data-v="g">g</button><button data-v="lb">lbs</button></div>
+  </div>
+</header>
+
+<main>
+  <section class="stage">
+    <div class="toolbar">
+      <div class="seg" data-key="view"><button data-v="fired">Fired</button><button data-v="thrown">Thrown</button></div>
+      <div class="legend"><span><i></i><span id="lgPrimary">fired</span></span><span><i class="ghost"></i><span id="lgGhost">thrown</span></span></div>
+      <button class="btn edit-toggle" id="editToggle">Edit shape</button>
+      <div class="pt-tools" id="ptTools" hidden>
+        <div class="seg" id="ptType">
+          <button data-v="smooth" title="Handles stay in line for a smooth curve">Smooth</button>
+          <button data-v="sharp" title="Handles move independently for a sharp corner">Sharp</button>
+          <button data-v="straight" title="No handles: straight lines into this point">Straight</button>
+        </div>
+        <span class="pt-info" id="ptInfo"></span>
+      </div>
+    </div>
+    <svg id="canvas" role="img" aria-label="Pot cross-section"></svg>
+    <div class="hint" id="hint">Click a point to select it, then drag it or its handles · Alt-drag a handle for a sharp corner · double-click a point to switch smooth/sharp · double-click the wall to add a point (up to 5) · Delete removes the selected point</div>
+  </section>
+
+  <aside class="side">
+    <section class="card" id="results"></section>
+    <section class="card" id="controls">
+      <h2>Form <span class="badge" id="editingBadge"></span></h2>
+      <div class="fields">
+        <div class="colhead">Outside</div><div class="colhead in">Inside</div>
+        <div class="field"><label for="f-h">Height <span class="unit">cm</span></label><input id="f-h" type="number" step="0.1" min="0.5"></div>
+        <div class="field inside"><label for="f-depth">Depth <span class="unit">cm</span></label><input id="f-depth" type="number" step="0.1" min="0.1"></div>
+        <div class="field"><label for="f-rim">Rim Ø <span class="unit">cm</span></label><input id="f-rim" type="number" step="0.1" min="0.5"></div>
+        <div class="field inside"><label for="f-rim-in">Rim Ø <span class="unit">cm</span></label><input id="f-rim-in" type="number" step="0.1" min="0.1"></div>
+        <div class="field"><label for="f-max">Widest Ø <span class="unit">cm</span></label><input id="f-max" type="number" step="0.1" min="0.5"></div>
+        <div class="field inside"><label for="f-max-in">Widest Ø <span class="unit">cm</span></label><input id="f-max-in" type="number" step="0.1" min="0.1"></div>
+        <div class="field"><label for="f-base">Base Ø <span class="unit">cm</span></label><input id="f-base" type="number" step="0.1" min="0.5"></div>
+        <div class="field inside"><label for="f-floor-in">Floor Ø <span class="unit">cm</span></label><input id="f-floor-in" type="number" step="0.1" min="0.1"></div>
+        <hr>
+        <div class="field"><label for="f-wall">Wall <span class="unit">mm</span></label><input id="f-wall" type="number" step="0.5" min="1"></div>
+        <div class="field"><label for="f-floor">Floor <span class="unit">mm</span></label><input id="f-floor" type="number" step="0.5" min="1"></div>
+        <div class="field"><label for="f-fill">Fill line below rim <span class="unit">cm</span></label><input id="f-fill" type="number" step="0.1" min="0"></div>
+      </div>
+      <div class="pts-row">
+        <span id="ptCount"></span><span class="spacer"></span>
+        <button class="btn" id="addPt">Add point</button>
+        <button class="btn" id="delPt">Remove point</button>
+      </div>
+    </section>
+    <section class="card" id="clay">
+      <h2>Clay</h2>
+      <div class="fields">
+        <div class="field"><label for="f-shrink">Shrinkage <span class="unit">%</span></label><input id="f-shrink" type="number" step="0.5" min="0" max="40"></div>
+        <div class="field"><label for="f-density">Wet clay density <span class="unit">g/cm³</span></label><input id="f-density" type="number" step="0.05" min="0.5"></div>
+        <div class="field"><label for="f-trim-preset">Trimming allowance</label>
+          <select id="f-trim-preset">
+            <option value="0">None</option>
+            <option value="10">Mug or cylinder · 10%</option>
+            <option value="25">Casserole · 25%</option>
+            <option value="50">Tall jar or vase · 50%</option>
+            <option value="60">Bowl · 60%</option>
+            <option value="75">Plate · 75%</option>
+            <option value="90">Teapot with lid and spout · 90%</option>
+            <option value="custom">Custom</option>
+          </select>
+        </div>
+        <div class="field"><label for="f-trim">Extra clay <span class="unit">%</span></label><input id="f-trim" type="number" step="5" min="0" max="300"></div>
+      </div>
+      <p class="note">Shrinkage is total linear shrinkage, wet to fired, applied the same way to every dimension. Raw clay weight is the thrown (wet) clay volume times the density, plus the trimming allowance. The presets come from comparing this calculator with Lakeside Pottery’s clay-weight chart; they cover clay trimmed away from thick bottoms and foot rings, and for teapots the lid and spout. Handles aren’t included.</p>
+    </section>
+  </aside>
+</main>
+
+<script>
+(() => {
+const STORE_KEY = 'pottery-planner-v1';
+const MAX_WALL_POINTS = 5;
+const ML_PER_FLOZ = 29.5735;
+const G_PER_LB = 453.592;
+
+// All geometry is stored as fired dimensions in cm. Profile anchors run from the
+// base corner (first) up the outer wall to the rim (last); x is radius, y is height.
+// Each anchor has bezier handles (hin/hout) as offsets, and a type: 'smooth' keeps
+// the two handles in line, 'sharp' lets them move independently.
+const DEFAULTS = {
+  name: 'Untitled pot',
+  shrink: 12, wall: 0.55, floor: 0.7, fill: 1.0, density: 1.9, trim: 10,
+  pts: withAutoHandles([{ x: 3.8, y: 0 }, { x: 4.4, y: 3 }, { x: 4.3, y: 7 }, { x: 4.0, y: 10 }]),
+  view: 'fired', volUnit: 'ml', wUnit: 'g',
+};
+
+let state = load() || clone(DEFAULTS);
+let dragging = null, selected = -1, fit = null;
+let editing = !isMobile();
+
+const $ = id => document.getElementById(id);
+const svg = $('canvas');
+
+function clone(o) { return JSON.parse(JSON.stringify(o)); }
+function isMobile() { return matchMedia('(max-width: 800px)').matches; }
+function load() {
+  try { const s = localStorage.getItem(STORE_KEY); return s ? sanitize(JSON.parse(s)) : null; }
+  catch { return null; }
+}
+function persist() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch {}
+}
+function sanitize(o) {
+  if (!o || !Array.isArray(o.pts) || o.pts.length < 2) return null;
+  const s = { ...clone(DEFAULTS), ...o };
+  const okH = h => h && isFinite(+h.dx) && isFinite(+h.dy);
+  const hadHandles = o.pts.every(p => okH(p.hin) && okH(p.hout));
+  s.pts = o.pts.slice(0, MAX_WALL_POINTS + 2).map(p => ({
+    x: +p.x, y: +p.y, type: p.type === 'sharp' ? 'sharp' : 'smooth',
+    hin: okH(p.hin) ? { dx: +p.hin.dx, dy: +p.hin.dy } : { dx: 0, dy: 0 },
+    hout: okH(p.hout) ? { dx: +p.hout.dx, dy: +p.hout.dy } : { dx: 0, dy: 0 },
+  }));
+  if (s.pts.some(p => !isFinite(p.x) || !isFinite(p.y))) return null;
+  if (!hadHandles) s.pts = withAutoHandles(s.pts); // designs saved before handles existed
+  for (const k of ['shrink', 'wall', 'floor', 'fill', 'density', 'trim']) s[k] = isFinite(+s[k]) ? +s[k] : DEFAULTS[k];
+  s.pts[0].y = 0;
+  return s;
+}
+
+// ---------- geometry ----------
+
+const hlen = h => Math.hypot(h.dx, h.dy);
+
+// Handles for a smooth curve, pointing along the line between the neighbours.
+function autoHandle(pts, i) {
+  const p = pts[i], a = pts[i - 1], b = pts[i + 1];
+  p.type = p.type || 'smooth';
+  if (!a) { p.hin = { dx: 0, dy: 0 }; p.hout = { dx: (b.x - p.x) / 3, dy: (b.y - p.y) / 3 }; return; }
+  if (!b) { p.hout = { dx: 0, dy: 0 }; p.hin = { dx: (a.x - p.x) / 3, dy: (a.y - p.y) / 3 }; return; }
+  let tx = b.x - a.x, ty = b.y - a.y; const L = Math.hypot(tx, ty) || 1; tx /= L; ty /= L;
+  const lo = Math.hypot(b.x - p.x, b.y - p.y) / 3, li = Math.hypot(p.x - a.x, p.y - a.y) / 3;
+  p.hout = { dx: tx * lo, dy: ty * lo };
+  p.hin = { dx: -tx * li, dy: -ty * li };
+}
+function withAutoHandles(pts) {
+  pts = pts.map(p => ({ x: p.x, y: p.y, type: 'smooth' }));
+  pts.forEach((_, i) => autoHandle(pts, i));
+  return pts;
+}
+
+function segCtrl(pts, i) {
+  const a = pts[i], b = pts[i + 1];
+  return [a, { x: a.x + a.hout.dx, y: a.y + a.hout.dy }, { x: b.x + b.hin.dx, y: b.y + b.hin.dy }, b];
+}
+function bez(c, t) {
+  const u = 1 - t, A = u * u * u, B = 3 * u * u * t, C = 3 * u * t * t, D = t * t * t;
+  return { x: A * c[0].x + B * c[1].x + C * c[2].x + D * c[3].x, y: A * c[0].y + B * c[1].y + C * c[2].y + D * c[3].y };
+}
+
+function sampleOuter(pts, per = 48) {
+  const out = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const c = segCtrl(pts, i);
+    for (let j = 0; j < per; j++) {
+      const q = bez(c, j / per); q.x = Math.max(0, q.x);
+      if (j === 0 && i > 0 && pts[i].type === 'sharp') q.corner = true;
+      out.push(q);
+    }
+  }
+  const last = pts[pts.length - 1];
+  out.push({ x: last.x, y: last.y });
+  return out;
+}
+
+function segIntersect(a, b, c, d) {
+  const rx = b.x - a.x, ry = b.y - a.y, sx = d.x - c.x, sy = d.y - c.y;
+  const den = rx * sy - ry * sx;
+  if (Math.abs(den) < 1e-12) return null;
+  const t = ((c.x - a.x) * sy - (c.y - a.y) * sx) / den;
+  const u = ((c.x - a.x) * ry - (c.y - a.y) * rx) / den;
+  return t > 0 && t < 1 && u > 0 && u < 1 ? { x: a.x + rx * t, y: a.y + ry * t } : null;
+}
+
+// Cut out the little loops an offset curve makes where the wall bends tighter than its thickness.
+function removeLoops(p, W = 90) {
+  const out = [];
+  let i = 0;
+  while (i < p.length) {
+    out.push(p[i]);
+    if (i + 1 >= p.length) break;
+    let cut = -1, hit = null;
+    for (let j = Math.min(p.length - 2, i + W); j >= i + 2; j--) {
+      const x = segIntersect(p[i], p[i + 1], p[j], p[j + 1]);
+      if (x) { cut = j; hit = x; break; }
+    }
+    if (cut >= 0) { out.push(hit); i = cut + 1; } else i++;
+  }
+  return out;
+}
+
+// Offset the outer wall inward by the wall thickness, measured perpendicular to the wall.
+// Sharp corners get a mitred inner corner so the wall keeps its full thickness there.
+function offsetInward(poly, t) {
+  const n = poly.length, raw = [];
+  const unit = (a, b) => { const x = b.x - a.x, y = b.y - a.y, L = Math.hypot(x, y) || 1; return { x: x / L, y: y / L }; };
+  for (let i = 0; i < n; i++) {
+    const p = poly[i];
+    let q;
+    if (p.corner && i > 0 && i < n - 1) {
+      const t1 = unit(poly[i - 1], p), t2 = unit(p, poly[i + 1]);
+      const n1 = { x: -t1.y, y: t1.x }, n2 = { x: -t2.y, y: t2.x };
+      let mx = n1.x + n2.x, my = n1.y + n2.y;
+      const d = 1 + n1.x * n2.x + n1.y * n2.y;
+      let f = d > 1e-3 ? t / d : 0;
+      if (Math.hypot(mx, my) * f > 4 * t) f = 4 * t / (Math.hypot(mx, my) || 1); // cap needle-sharp spikes
+      q = { x: p.x + mx * f, y: p.y + my * f };
+    } else {
+      const tg = unit(poly[Math.max(i - 1, 0)], poly[Math.min(i + 1, n - 1)]);
+      q = { x: p.x - tg.y * t, y: p.y + tg.x * t };
+    }
+    q.x = Math.max(0, q.x);
+    raw.push(q);
+  }
+  return removeLoops(raw);
+}
+
+// Inner wall from the top of the floor up to the inside of the rim.
+function innerProfile(outer, wall, floor) {
+  const inn = offsetInward(outer, wall);
+  const i = inn.findIndex(p => p.y >= floor);
+  if (i < 0) return [];
+  let start;
+  if (i === 0) {
+    const a = inn[0], b = inn[1] || inn[0];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    start = dy > 1e-6 ? { x: Math.max(0, a.x - dx * (a.y - floor) / dy), y: floor } : { x: a.x, y: floor };
+  } else {
+    const a = inn[i - 1], b = inn[i], w = (floor - a.y) / (b.y - a.y);
+    start = { x: a.x + (b.x - a.x) * w, y: floor };
+  }
+  const rest = inn.slice(i).filter(p => !(p.x === start.x && p.y === start.y));
+  return [start, ...rest.map(p => ({ x: p.x, y: p.y }))];
+}
+
+// Inner wall clipped at a liquid level.
+function cavityChain(inner, level) {
+  const out = [inner[0]];
+  for (let i = 1; i < inner.length; i++) {
+    const a = inner[i - 1], b = inner[i];
+    if (b.y >= level) {
+      const w = b.y === a.y ? 0 : (level - a.y) / (b.y - a.y);
+      out.push({ x: a.x + (b.x - a.x) * w, y: level });
+      return out;
+    }
+    out.push(b);
+  }
+  return out;
+}
+
+// Volume of revolution about the vertical axis for a closed profile loop: ∮ πx² dy.
+function loopVolume(loop) {
+  let v = 0;
+  for (let i = 0; i < loop.length; i++) {
+    const a = loop[i], b = loop[(i + 1) % loop.length];
+    v += (b.y - a.y) * (a.x * a.x + a.x * b.x + b.x * b.x);
+  }
+  return Math.abs(v) * Math.PI / 3;
+}
+
+function compute(s = state) {
+  const outer = sampleOuter(s.pts);
+  const H = s.pts[s.pts.length - 1].y;
+  const res = { outer, H, warn: [] };
+  let mr = { r: 0, y: 0 };
+  for (const p of outer) if (p.x > mr.r) mr = { r: p.x, y: p.y };
+  res.maxR = mr.r; res.maxY = mr.y;
+
+  const inner = s.floor < H ? innerProfile(outer, s.wall, s.floor) : [];
+  res.inner = inner;
+  if (inner.length < 2) {
+    res.warn.push('The floor is thicker than the pot is tall.');
+    Object.assign(res, { ok: false, clay: loopVolume([{ x: 0, y: 0 }, ...outer, { x: 0, y: H }]), brimVol: 0, fillVol: 0, depth: 0, inRimR: 0, inMaxR: 0, inMaxY: 0, inFloorR: 0 });
+    return res;
+  }
+  res.ok = true;
+  const end = inner[inner.length - 1];
+  res.brim = Math.min(H, end.y);
+  res.depth = res.brim - s.floor;
+  res.fillLevel = Math.max(s.floor, res.brim - s.fill);
+  res.cavBrim = cavityChain(inner, res.brim);
+  res.cavFill = cavityChain(inner, res.fillLevel);
+  const axisLoop = c => [{ x: 0, y: s.floor }, ...c, { x: 0, y: c[c.length - 1].y }];
+  res.brimVol = loopVolume(axisLoop(res.cavBrim));
+  res.fillVol = res.fillLevel > s.floor ? loopVolume(axisLoop(res.cavFill)) : 0;
+  res.clayChain = [...outer, ...inner.slice().reverse()];
+  res.clay = loopVolume([{ x: 0, y: 0 }, ...res.clayChain, { x: 0, y: s.floor }]);
+
+  res.inRimR = end.x;
+  res.inFloorR = inner[0].x;
+  let im = { r: 0, y: 0 };
+  for (const p of res.cavBrim) if (p.x > im.r) im = { r: p.x, y: p.y };
+  res.inMaxR = im.r; res.inMaxY = im.y;
+
+  if (inner.some(p => p.x <= 1e-3)) res.warn.push('The walls meet in the middle: the wall is too thick for this form.');
+  return res;
+}
+
+// ---------- shape edits (fired cm) ----------
+
+const shrinkK = () => 1 / (1 - Math.min(state.shrink, 60) / 100);
+const kPrimary = () => state.view === 'fired' ? 1 : shrinkK();
+const kGhost = () => state.view === 'fired' ? shrinkK() : 1;
+
+function maxRadius(pts) { let m = 0; for (const p of sampleOuter(pts, 24)) m = Math.max(m, p.x); return m; }
+function scaleX(p, f) { p.x *= f; p.hin.dx *= f; p.hout.dx *= f; }
+
+function setHeight(h) {
+  const H = state.pts[state.pts.length - 1].y;
+  if (h <= 0 || H <= 0) return;
+  const f = h / H;
+  state.pts.forEach(p => { p.y *= f; p.hin.dy *= f; p.hout.dy *= f; });
+}
+function setMaxRadius(R) {
+  const pts = state.pts, n = pts.length;
+  if (R <= 0) return;
+  const endMax = Math.max(pts[0].x, pts[n - 1].x);
+  if (n <= 2 || R <= endMax + 0.02) {
+    const f = R / maxRadius(pts); pts.forEach(p => scaleX(p, f)); return;
+  }
+  for (let it = 0; it < 40; it++) {
+    const m = maxRadius(pts);
+    if (Math.abs(m - R) < 1e-4) break;
+    const f = R / m; for (let i = 1; i < n - 1; i++) scaleX(pts[i], f);
+  }
+}
+
+// Inside sizes depend on the wall in a way that is nearly, but not exactly, an offset,
+// so nudge the matching outside size until the inside one lands on target.
+function setInside(kind, target) {
+  const pts = state.pts, rim = pts[pts.length - 1], base = pts[0];
+  for (let it = 0; it < 8; it++) {
+    const r = compute();
+    if (!r.ok) return;
+    const cur = { rim: r.inRimR * 2, max: r.inMaxR * 2, floor: r.inFloorR * 2, depth: r.depth }[kind];
+    const d = target - cur;
+    if (Math.abs(d) < 1e-4) break;
+    if (kind === 'rim') rim.x = Math.max(0.3, rim.x + d / 2);
+    else if (kind === 'floor') base.x = Math.max(0.3, base.x + d / 2);
+    else if (kind === 'max') setMaxRadius(r.maxR + d / 2);
+    else if (kind === 'depth') setHeight(Math.max(state.floor + 0.2, r.H + d));
+  }
+}
+
+function movePoint(i, x, y) {
+  const pts = state.pts, n = pts.length, p = pts[i];
+  p.x = Math.max(0.3, x);
+  if (i === 0) p.y = 0;
+  else if (i === n - 1) p.y = Math.max(pts[n - 2].y + 0.2, y);
+  else {
+    const lo = pts[i - 1].y + 0.1, hi = pts[i + 1].y - 0.1;
+    p.y = lo < hi ? Math.min(Math.max(y, lo), hi) : (pts[i - 1].y + pts[i + 1].y) / 2;
+  }
+}
+
+function moveHandle(i, side, x, y, breakSmooth) {
+  const p = state.pts[i];
+  p[side] = { dx: x - p.x, dy: y - p.y };
+  if (breakSmooth) { p.type = 'sharp'; return; }
+  const other = side === 'hout' ? 'hin' : 'hout';
+  const isEnd = i === 0 || i === state.pts.length - 1;
+  if (p.type === 'smooth' && !isEnd) {
+    const L = hlen(p[side]) || 1, Lo = hlen(p[other]) || L;
+    p[other] = { dx: -p[side].dx / L * Lo, dy: -p[side].dy / L * Lo };
+  }
+}
+
+function pointMode(i) {
+  const p = state.pts[i];
+  return hlen(p.hin) < 1e-6 && hlen(p.hout) < 1e-6 ? 'straight' : p.type;
+}
+function setPointMode(i, mode) {
+  const p = state.pts[i];
+  if (!p) return;
+  const isEnd = i === 0 || i === state.pts.length - 1;
+  if (mode === 'straight') { p.type = 'sharp'; p.hin = { dx: 0, dy: 0 }; p.hout = { dx: 0, dy: 0 }; return; }
+  if (pointMode(i) === 'straight') autoHandle(state.pts, i);
+  p.type = isEnd ? 'smooth' : mode;
+  if (mode === 'smooth' && !isEnd) {
+    // line the handles up along their average direction, keeping each one's length
+    const li = hlen(p.hin), lo = hlen(p.hout);
+    if (li < 1e-6 || lo < 1e-6) { autoHandle(state.pts, i); return; }
+    let dx = p.hout.dx / lo - p.hin.dx / li, dy = p.hout.dy / lo - p.hin.dy / li;
+    const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
+    p.hout = { dx: dx * lo, dy: dy * lo }; p.hin = { dx: -dx * li, dy: -dy * li };
+  }
+}
+
+// Split segment i at t without changing the curve's shape (de Casteljau).
+function splitSegment(i, t) {
+  const pts = state.pts, c = segCtrl(pts, i);
+  const L = (a, b) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+  const p01 = L(c[0], c[1]), p12 = L(c[1], c[2]), p23 = L(c[2], c[3]);
+  const p012 = L(p01, p12), p123 = L(p12, p23), m = L(p012, p123);
+  const a = pts[i], b = pts[i + 1];
+  a.hout = { dx: p01.x - a.x, dy: p01.y - a.y };
+  b.hin = { dx: p23.x - b.x, dy: p23.y - b.y };
+  pts.splice(i + 1, 0, {
+    x: Math.max(0.3, m.x), y: m.y, type: 'smooth',
+    hin: { dx: p012.x - m.x, dy: p012.y - m.y }, hout: { dx: p123.x - m.x, dy: p123.y - m.y },
+  });
+  selected = i + 1;
+}
+
+function addPointAt(x, y, tol) {
+  const pts = state.pts;
+  if (pts.length - 2 >= MAX_WALL_POINTS) return false;
+  let best = { d: Infinity };
+  for (let i = 0; i < pts.length - 1; i++) {
+    const c = segCtrl(pts, i);
+    for (let j = 1; j < 100; j++) {
+      const q = bez(c, j / 100), d = Math.hypot(q.x - x, q.y - y);
+      if (d < best.d) best = { d, i, t: j / 100 };
+    }
+  }
+  if (best.d <= tol) { splitSegment(best.i, best.t); return true; }
+
+  // away from the wall: insert by height and give the new point its own smooth handles
+  const H = pts[pts.length - 1].y;
+  if (y <= 0.1 || y >= H - 0.1) return false;
+  const i = pts.findIndex(p => p.y > y);
+  if (pts[i - 1].y > y - 0.1 || pts[i].y < y + 0.1) return false;
+  pts.splice(i, 0, { x: Math.max(0.3, x), y, type: 'smooth' });
+  autoHandle(pts, i);
+  selected = i;
+  return true;
+}
+
+function addPointInBiggestGap() {
+  const pts = state.pts;
+  if (pts.length - 2 >= MAX_WALL_POINTS) return;
+  let best = 0, gap = -1;
+  for (let i = 0; i < pts.length - 1; i++) { const g = pts[i + 1].y - pts[i].y; if (g > gap) { gap = g; best = i; } }
+  splitSegment(best, 0.5);
+}
+
+function removePoint(i) {
+  if (i <= 0 || i >= state.pts.length - 1) return;
+  state.pts.splice(i, 1); selected = -1;
+}
+
+// ---------- formatting ----------
+
+const fx = (v, d = 1) => (Math.round(v * 10 ** d) / 10 ** d).toFixed(d);
+const vol = ml => state.volUnit === 'ml' ? `${Math.round(ml).toLocaleString()} ml` : `${fx(ml / ML_PER_FLOZ, 1)} fl oz`;
+const wt = g => state.wUnit === 'g' ? `${Math.round(g).toLocaleString()} g` : `${fx(g / G_PER_LB, 2)} lbs`;
+
+// ---------- rendering ----------
+
+const NS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs = {}, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+function render() {
+  const r = compute();
+  const kp = kPrimary(), kg = kGhost(), kT = shrinkK();
+  const w = svg.clientWidth, h = svg.clientHeight;
+  if (!w || !h) { renderPanel(r); return; }
+  const pts = state.pts;
+
+  if (!dragging || !fit) {
+    let R = r.maxR, Ht = r.H;
+    for (const p of pts) for (const hd of [p.hin, p.hout]) { R = Math.max(R, p.x, p.x + hd.dx); Ht = Math.max(Ht, p.y + hd.dy); }
+    R *= kT; Ht *= kT;
+    const padX = 84, padT = 44, padB = 44;
+    const s = Math.min((w - 2 * padX) / (2 * R), (h - padT - padB) / Ht);
+    fit = { s, cx: w / 2, baseY: padT + Ht * s + (h - padT - padB - Ht * s) / 2 };
+  }
+  const { s, cx, baseY } = fit;
+  const X = x => cx + x * s, Y = y => baseY - y * s;
+
+  svg.textContent = '';
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  svg.classList.toggle('locked', !editing);
+
+  // grid, 1 cm in the displayed scale
+  const g = el('g');
+  const cmL = Math.floor(-cx / s), cmR = Math.ceil((w - cx) / s);
+  const cmB = Math.floor((baseY - h) / s), cmT = Math.ceil(baseY / s);
+  for (let c = cmL; c <= cmR; c++) g.append(el('line', { x1: X(c), x2: X(c), y1: 0, y2: h, stroke: c % 5 ? 'var(--grid)' : 'var(--grid-strong)' }));
+  for (let c = cmB; c <= cmT; c++) g.append(el('line', { x1: 0, x2: w, y1: Y(c), y2: Y(c), stroke: c % 5 ? 'var(--grid)' : 'var(--grid-strong)' }));
+  svg.append(g);
+
+  const P = (p, k) => `${X(p.x * k).toFixed(2)},${Y(p.y * k).toFixed(2)}`;
+  const Pm = (p, k) => `${X(-p.x * k).toFixed(2)},${Y(p.y * k).toFixed(2)}`;
+  const mirrored = (chain, k) => 'M' + chain.map(p => P(p, k)).join('L') + 'L' + chain.slice().reverse().map(p => Pm(p, k)).join('L') + 'Z';
+
+  // water to the fill line
+  if (r.ok && r.cavFill.length > 1 && r.fillLevel > state.floor) {
+    svg.append(el('path', { d: mirrored(r.cavFill, kp), fill: 'var(--water-fill)' }));
+    const top = r.cavFill[r.cavFill.length - 1];
+    svg.append(el('line', { x1: X(-top.x * kp), x2: X(top.x * kp), y1: Y(top.y * kp), y2: Y(top.y * kp), stroke: 'var(--water)', 'stroke-width': 1.5, 'stroke-dasharray': '5 4' }));
+    svg.append(label(X(-top.x * kp) + 8, Y(top.y * kp) + 15, 'fill line', 'start', 'var(--water)'));
+  }
+
+  // clay section
+  if (r.ok) svg.append(el('path', { d: mirrored(r.clayChain, kp), fill: 'var(--clay-fill)', stroke: 'var(--clay)', 'stroke-width': 1.6, 'stroke-linejoin': 'round' }));
+  else svg.append(el('path', { d: mirrored(r.outer, kp), fill: 'var(--clay-fill)', stroke: 'var(--warn)', 'stroke-width': 1.6 }));
+
+  // ghost outline: left wall down, across the base, right wall up
+  const gd = 'M' + r.outer.slice().reverse().map(p => Pm(p, kg)).join('L') + 'L' + r.outer.map(p => P(p, kg)).join('L');
+  svg.append(el('path', { d: gd, fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 1.3, 'stroke-dasharray': '6 5' }));
+
+  // centre axis
+  svg.append(el('line', { x1: cx, x2: cx, y1: Y(r.H * kT) - 24, y2: baseY + 12, stroke: 'var(--muted)', 'stroke-width': 1, 'stroke-dasharray': '10 4 2 4', opacity: .6 }));
+
+  // dimensions in the displayed state: outside, then inside in blue
+  const rim = pts[pts.length - 1], base = pts[0];
+  const topY = Y(Math.max(r.H * Math.max(kp, kg), ...pts.map(p => p.y + Math.max(0, p.hin.dy)).map(v => v * kp)));
+  hDim(X(-rim.x * kp), X(rim.x * kp), Math.min(topY, Y(r.H * kp)) - 16, `Ø ${fx(rim.x * 2 * kp)}`, r.ok && `in ${fx(r.inRimR * 2 * kp)}`);
+  hDim(X(-base.x * kp), X(base.x * kp), baseY + 20, `Ø ${fx(base.x * 2 * kp)}`, r.ok && `floor in ${fx(r.inFloorR * 2 * kp)}`, true);
+  if (r.maxR - Math.max(rim.x, base.x) > 0.02) {
+    hDim(X(-r.maxR * kp), X(r.maxR * kp), Y(r.maxY * kp), `Ø ${fx(r.maxR * 2 * kp)}`, r.ok && `in ${fx(r.inMaxR * 2 * kp)}`);
+  }
+  vDim(X(r.maxR * kT) + 26, baseY, Y(r.H * kp), fx(r.H * kp), 'start', 'var(--ink)');
+  if (r.ok) vDim(X(-r.maxR * kT) - 26, Y(state.floor * kp), Y(r.brim * kp), `depth ${fx(r.depth * kp)}`, 'end', 'var(--water)');
+
+  // handles and anchors
+  if (editing) {
+    const hg = el('g');
+    pts.forEach((p, i) => {
+      const sel = i === selected;
+      for (const side of ['hin', 'hout']) {
+        if ((i === 0 && side === 'hin') || (i === pts.length - 1 && side === 'hout')) continue;
+        const hd = p[side];
+        if (hlen(hd) < 1e-6) continue;
+        const ax = X(p.x * kp), ay = Y(p.y * kp), hx = X((p.x + hd.dx) * kp), hy = Y((p.y + hd.dy) * kp);
+        hg.append(el('line', { x1: ax, y1: ay, x2: hx, y2: hy, stroke: 'var(--accent)', 'stroke-width': 1, opacity: sel ? 1 : .4 }));
+        const c = el('g', { 'data-h': `${i},${side}`, style: 'cursor:grab', opacity: sel ? 1 : .55 });
+        c.append(el('circle', { cx: hx, cy: hy, r: 11, fill: 'transparent' }));
+        c.append(el('circle', { cx: hx, cy: hy, r: 4, fill: 'var(--panel)', stroke: 'var(--accent)', 'stroke-width': 1.5 }));
+        hg.append(c);
+      }
+    });
+    svg.append(hg);
+    pts.forEach((p, i) => {
+      const end = i === 0 || i === pts.length - 1, sel = i === selected;
+      const ax = X(p.x * kp), ay = Y(p.y * kp), rr = sel ? 7.5 : 6;
+      const c = el('g', { 'data-i': i, style: 'cursor:grab' });
+      c.append(el('circle', { cx: ax, cy: ay, r: 14, fill: 'transparent' }));
+      const look = { fill: end ? 'var(--panel)' : 'var(--ink)', stroke: sel ? 'var(--accent)' : 'var(--ink)', 'stroke-width': end || sel ? 2.5 : 1.5 };
+      if (pointMode(i) === 'smooth') c.append(el('circle', { cx: ax, cy: ay, r: rr, ...look }));
+      else c.append(el('rect', { x: ax - rr * .8, y: ay - rr * .8, width: rr * 1.6, height: rr * 1.6, transform: `rotate(45 ${ax} ${ay})`, ...look }));
+      svg.append(c);
+    });
+  }
+
+  function label(x, y, text, anchor = 'middle', color = 'var(--ink)') {
+    return el('text', {
+      x, y, 'text-anchor': anchor, fill: color, 'font-size': 12, 'font-family': 'inherit',
+      'paint-order': 'stroke', stroke: 'var(--bg)', 'stroke-width': 4, 'stroke-linejoin': 'round',
+      style: 'font-variant-numeric: tabular-nums',
+    }, text);
+  }
+  function hDim(x1, x2, y, text, inText, below) {
+    const d = el('g', { stroke: 'var(--muted)', 'stroke-width': 1 });
+    d.append(el('line', { x1, x2, y1: y, y2: y }));
+    d.append(el('line', { x1, x2: x1, y1: y - 5, y2: y + 5 }));
+    d.append(el('line', { x1: x2, x2, y1: y - 5, y2: y + 5 }));
+    svg.append(d);
+    const t = label((x1 + x2) / 2, below ? y + 16 : y - 6, '');
+    t.append(el('tspan', {}, text));
+    if (inText) t.append(el('tspan', { fill: 'var(--water)', dx: 8 }, inText));
+    svg.append(t);
+  }
+  function vDim(x, y1, y2, text, anchor, color) {
+    const d = el('g', { stroke: color === 'var(--ink)' ? 'var(--muted)' : color, 'stroke-width': 1 });
+    d.append(el('line', { x1: x, x2: x, y1, y2 }));
+    d.append(el('line', { x1: x - 5, x2: x + 5, y1, y2: y1 }));
+    d.append(el('line', { x1: x - 5, x2: x + 5, y1: y2, y2 }));
+    svg.append(d);
+    svg.append(label(anchor === 'start' ? x + 8 : x - 8, (y1 + y2) / 2 + 4, text, anchor, color));
+  }
+
+  renderPanel(r);
+}
+
+function renderPanel(r) {
+  const kT = shrinkK(), kp = kPrimary();
+  const fired = state.view === 'fired';
+  const pts = state.pts, rim = pts[pts.length - 1], base = pts[0];
+
+  $('lgPrimary').textContent = fired ? 'fired' : 'thrown';
+  $('lgGhost').textContent = fired ? 'thrown' : 'fired';
+  $('editingBadge').textContent = fired ? 'fired sizes' : 'thrown sizes';
+  document.querySelectorAll('.seg[data-key]').forEach(sg => sg.querySelectorAll('button').forEach(b => b.classList.toggle('on', state[sg.dataset.key] === b.dataset.v)));
+
+  const set = (id, v) => { const e = $(id); if (document.activeElement !== e) e.value = v; };
+  set('name', state.name);
+  set('f-h', fx(r.H * kp));
+  set('f-rim', fx(rim.x * 2 * kp));
+  set('f-max', fx(r.maxR * 2 * kp));
+  set('f-base', fx(base.x * 2 * kp));
+  set('f-depth', fx(r.depth * kp));
+  set('f-rim-in', fx(r.inRimR * 2 * kp));
+  set('f-max-in', fx(r.inMaxR * 2 * kp));
+  set('f-floor-in', fx(r.inFloorR * 2 * kp));
+  set('f-wall', fx(state.wall * 10 * kp));
+  set('f-floor', fx(state.floor * 10 * kp));
+  set('f-fill', fx(state.fill * kp));
+  set('f-shrink', state.shrink);
+  set('f-density', state.density);
+  set('f-trim', state.trim);
+  const preset = $('f-trim-preset');
+  preset.value = [...preset.options].some(o => +o.value === state.trim && o.value !== 'custom') ? String(state.trim) : 'custom';
+
+  const wallPts = pts.length - 2;
+  $('ptCount').textContent = `Wall points: ${wallPts} / ${MAX_WALL_POINTS}`;
+  $('addPt').disabled = wallPts >= MAX_WALL_POINTS;
+  $('delPt').disabled = !(selected > 0 && selected < pts.length - 1);
+  $('editToggle').textContent = editing ? 'Done editing' : 'Edit shape';
+
+  const hasSel = editing && selected >= 0 && selected < pts.length;
+  $('ptTools').hidden = !hasSel;
+  if (hasSel) {
+    const p = pts[selected], isEnd = selected === 0 || selected === pts.length - 1;
+    const name = selected === 0 ? 'Base' : selected === pts.length - 1 ? 'Rim' : `Point ${selected}`;
+    $('ptInfo').textContent = `${name}: radius ${fx(p.x * kp)} · height ${fx(p.y * kp)} cm`;
+    const mode = pointMode(selected);
+    $('ptType').querySelectorAll('button').forEach(b => {
+      b.hidden = isEnd && b.dataset.v === 'sharp';
+      b.textContent = { smooth: isEnd ? 'Curved' : 'Smooth', sharp: 'Sharp', straight: 'Straight' }[b.dataset.v];
+      b.classList.toggle('on', isEnd ? (mode === 'straight') === (b.dataset.v === 'straight') : mode === b.dataset.v);
+    });
+  }
+
+  const k3 = kT ** 3;
+  const fc = fired ? 'primary' : 'secondary', tc = fired ? 'secondary' : 'primary';
+  const both = (o, i, k) => `${fx(o * k)} <span class="in">/ ${r.ok ? fx(i * k) : '–'}</span> cm`;
+  const rows = [
+    ['Height / depth', k => both(r.H, r.depth, k)],
+    ['Rim Ø', k => both(rim.x * 2, r.inRimR * 2, k)],
+    ['Widest Ø', k => both(r.maxR * 2, r.inMaxR * 2, k)],
+    ['Base / floor Ø', k => both(base.x * 2, r.inFloorR * 2, k)],
+    ['Wall', k => `${fx(state.wall * 10 * k)} mm`, 'sep'],
+    ['Floor', k => `${fx(state.floor * 10 * k)} mm`],
+    ['Capacity', k => vol(r.brimVol * k ** 3)],
+  ];
+  $('results').innerHTML = `
+    <h2>Results</h2>
+    <div class="big">
+      <div><div class="label">Capacity, fired</div><div class="val">${vol(r.brimVol)}</div><div class="sub">${vol(r.fillVol)} to fill line</div></div>
+      <div><div class="label">Raw clay</div><div class="val">${wt(r.clay * k3 * state.density * (1 + state.trim / 100))}</div><div class="sub">${state.trim ? `${wt(r.clay * k3 * state.density)} in the pot + ${fx(state.trim, 0)}% trimming` : `${vol(r.clay * k3)} of wet clay`}</div></div>
+    </div>
+    <table>
+      <thead><tr><th>outside <span class="in">/ inside</span></th><th class="${fc}">Fired</th><th class="${tc}">Thrown</th></tr></thead>
+      <tbody>
+        ${rows.map(([n, f, cls]) => `<tr class="${cls || ''}"><td>${n}</td><td class="${fc}">${f(1)}</td><td class="${tc}">${f(kT)}</td></tr>`).join('')}
+      </tbody>
+    </table>
+    ${r.warn.map(w => `<div class="warn">${w}</div>`).join('')}`;
+}
+
+// ---------- interaction ----------
+
+function toModel(e) {
+  const rect = svg.getBoundingClientRect(), kp = kPrimary();
+  const snap = v => Math.round(v * 20) / 20; // 0.5 mm in the displayed scale
+  return {
+    x: snap((e.clientX - rect.left - fit.cx) / fit.s) / kp,
+    y: snap((fit.baseY - (e.clientY - rect.top)) / fit.s) / kp,
+  };
+}
+
+svg.addEventListener('pointerdown', e => {
+  if (!editing) return;
+  const hh = e.target.closest('[data-h]'), ha = e.target.closest('[data-i]');
+  if (ha) { dragging = { i: +ha.dataset.i }; selected = dragging.i; }
+  else if (hh) { const [i, side] = hh.dataset.h.split(','); dragging = { i: +i, side }; selected = +i; }
+  else { if (selected >= 0) { selected = -1; render(); } return; }
+  svg.setPointerCapture(e.pointerId);
+  e.preventDefault();
+  render();
+});
+svg.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  const p = toModel(e);
+  if (dragging.side) moveHandle(dragging.i, dragging.side, p.x, p.y, e.altKey);
+  else movePoint(dragging.i, p.x, p.y);
+  render();
+});
+const endDrag = () => { if (dragging) { dragging = null; render(); persist(); } };
+svg.addEventListener('pointerup', endDrag);
+svg.addEventListener('pointercancel', endDrag);
+svg.addEventListener('dblclick', e => {
+  if (!editing) return;
+  const ha = e.target.closest('[data-i]');
+  if (ha) {
+    const i = +ha.dataset.i;
+    if (i > 0 && i < state.pts.length - 1) setPointMode(i, pointMode(i) === 'smooth' ? 'sharp' : 'smooth');
+  } else if (!e.target.closest('[data-h]')) {
+    const p = toModel(e);
+    addPointAt(Math.abs(p.x), p.y, 12 / (fit.s * kPrimary()));
+  }
+  render(); persist();
+});
+document.addEventListener('keydown', e => {
+  if ((e.key === 'Delete' || e.key === 'Backspace') && !/INPUT|TEXTAREA/.test(document.activeElement.tagName) && selected > 0) {
+    removePoint(selected); render(); persist(); e.preventDefault();
+  }
+});
+
+document.querySelectorAll('.seg[data-key]').forEach(sg => sg.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  state[sg.dataset.key] = b.dataset.v;
+  if (sg.dataset.key === 'view') fit = null;
+  render(); persist();
+}));
+$('ptType').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || selected < 0) return;
+  setPointMode(selected, b.dataset.v);
+  render(); persist();
+});
+
+// Inputs show the displayed state (fired or thrown); store them back as fired cm.
+const bind = (id, apply) => $(id).addEventListener('input', e => {
+  const v = parseFloat(e.target.value);
+  if (!isFinite(v)) return;
+  apply(v); fit = null; render(); persist();
+});
+const fromDisp = v => v / kPrimary();
+bind('f-h', v => v > 0.5 && setHeight(fromDisp(v)));
+bind('f-rim', v => v > 0.5 && (state.pts[state.pts.length - 1].x = fromDisp(v) / 2));
+bind('f-max', v => v > 0.5 && setMaxRadius(fromDisp(v) / 2));
+bind('f-base', v => v > 0.5 && (state.pts[0].x = fromDisp(v) / 2));
+bind('f-depth', v => v > 0.1 && setInside('depth', fromDisp(v)));
+bind('f-rim-in', v => v > 0.1 && setInside('rim', fromDisp(v)));
+bind('f-max-in', v => v > 0.1 && setInside('max', fromDisp(v)));
+bind('f-floor-in', v => v > 0.1 && setInside('floor', fromDisp(v)));
+bind('f-wall', v => v > 0 && (state.wall = fromDisp(v) / 10));
+bind('f-floor', v => v > 0 && (state.floor = fromDisp(v) / 10));
+bind('f-fill', v => v >= 0 && (state.fill = fromDisp(v)));
+bind('f-shrink', v => v >= 0 && v < 50 && (state.shrink = v));
+bind('f-density', v => v > 0 && (state.density = v));
+bind('f-trim', v => v >= 0 && (state.trim = v));
+$('f-trim-preset').addEventListener('change', e => {
+  if (e.target.value === 'custom') { $('f-trim').focus(); return; }
+  state.trim = +e.target.value; render(); persist();
+});
+document.querySelectorAll('input[type=number]').forEach(i => i.addEventListener('blur', render));
+$('name').addEventListener('input', e => { state.name = e.target.value; persist(); });
+
+$('addPt').addEventListener('click', () => { addPointInBiggestGap(); render(); persist(); });
+$('delPt').addEventListener('click', () => { removePoint(selected); render(); persist(); });
+$('editToggle').addEventListener('click', () => { editing = !editing; if (!editing) selected = -1; render(); });
+
+$('saveBtn').addEventListener('click', () => {
+  const { name, shrink, wall, floor, fill, density, trim, pts } = state;
+  const data = { app: 'pottery-planner', version: 2, units: 'fired cm', name, shrink, wall, floor, fill, density, trim, pts };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${(name || 'pot').replace(/[^\w\- ]+/g, '').trim() || 'pot'}.pot.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+$('loadBtn').addEventListener('click', () => $('fileInput').click());
+$('fileInput').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    const s = sanitize(JSON.parse(await f.text()));
+    if (!s) throw new Error();
+    state = { ...s, view: state.view, volUnit: state.volUnit, wUnit: state.wUnit };
+    selected = -1; fit = null; render(); persist();
+  } catch { alert('That file doesn’t look like a saved pot design.'); }
+});
+
+new ResizeObserver(() => { fit = null; render(); }).observe(svg);
+matchMedia('(max-width: 800px)').addEventListener('change', () => { editing = !isMobile(); render(); });
+
+window.__pottery = { compute, state: () => state, DEFAULTS, sanitize, setInside };
+render();
+})();
+</script>
+</body>
+</html>
