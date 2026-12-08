@@ -13,3 +13,5 @@ ios/PotteryPlanner.xcodeproj/
 ios/Config/Secrets.xcconfig
 ios/PotteryPlanner/Info.plist
 *.tgz
+.env*
+supabase/.temp/
