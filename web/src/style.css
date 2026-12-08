@@ -164,7 +164,6 @@ dialog#authDlg::backdrop { background: rgba(0,0,0,.3); }
 }
 .dlg-body .btn { padding: 9px 12px; font-size: 14px; }
 .btn.primary { background: var(--ink); color: var(--panel); border-color: var(--ink); }
-.btn.apple { background: #000; color: #fff; border-color: #000; }
 .or { text-align: center; font-size: 12px; color: var(--muted); }
 #authMsg { color: var(--warn); font-size: 13px; min-height: 0; }
 #authMsg:empty { display: none; }

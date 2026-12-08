@@ -29,10 +29,6 @@ targets:
       - package: PotteryKit
       - package: Supabase
         product: Supabase
-    entitlements:
-      path: PotteryPlanner/PotteryPlanner.entitlements
-      properties:
-        com.apple.developer.applesignin: [Default]
     info:
       path: PotteryPlanner/Info.plist
       properties:

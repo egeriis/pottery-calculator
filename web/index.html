@@ -109,25 +109,31 @@
   <div class="dlg-body">
     <div data-view="signin">
       <div class="dlg-body" style="padding:0">
-        <h2>Sign in</h2>
+        <h2 id="authTitle">Sign in</h2>
         <p>Keep your library on this website and the iPhone app. Designs you made before signing in come along.</p>
-        <button class="btn apple" id="appleBtn">Continue with Apple</button>
-        <div class="or">or</div>
-        <form id="emailForm">
-          <input id="emailInput" type="email" autocomplete="email" placeholder="you@example.com" required>
-          <button class="btn primary" id="emailSend">Email me a sign-in code</button>
+        <form id="pwForm">
+          <input id="emailInput" type="email" autocomplete="email" placeholder="Email" required>
+          <input id="pwInput" type="password" autocomplete="current-password" placeholder="Password" minlength="6" required>
+          <button class="btn primary" id="pwSubmit">Sign in</button>
         </form>
+        <button class="link" id="modeToggle">New here? Create an account</button>
+        <button class="link" id="forgotBtn">Forgot your password?</button>
       </div>
     </div>
-    <div data-view="code" hidden>
+    <div data-view="info" hidden>
       <div class="dlg-body" style="padding:0">
-        <h2>Check your email</h2>
-        <p>We sent a code to <strong id="codeTo"></strong>. Type it here, or open the link in the email on this device.</p>
-        <form id="codeForm">
-          <input id="codeInput" inputmode="numeric" autocomplete="one-time-code" placeholder="Code" required>
-          <button class="btn primary" id="codeVerify">Sign in</button>
+        <h2 id="infoTitle">Check your email</h2>
+        <p id="infoText"></p>
+        <button class="btn" id="infoBack">Back to sign in</button>
+      </div>
+    </div>
+    <div data-view="newpw" hidden>
+      <div class="dlg-body" style="padding:0">
+        <h2>Choose a new password</h2>
+        <form id="newPwForm">
+          <input id="newPwInput" type="password" autocomplete="new-password" placeholder="New password" minlength="6" required>
+          <button class="btn primary" id="newPwSave">Save password</button>
         </form>
-        <button class="link" id="codeBack">Use a different email</button>
       </div>
     </div>
     <div data-view="account" hidden>

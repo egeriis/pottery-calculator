@@ -11,7 +11,7 @@ weight to throw it. One library of designs, shared between a website and an iPho
 | `shared/fixtures/` | Test designs with expected results, so both apps calculate the same numbers |
 | `original/` | The original single-file Pottery Planner, kept as the reference calculator |
 
-Setup steps for Supabase, Vercel, Sign in with Apple and Xcode are in [docs/SETUP.md](docs/SETUP.md).
+Setup steps for Supabase, Vercel and Xcode are in [docs/SETUP.md](docs/SETUP.md).
 How the library and sync work is in [docs/data-model.md](docs/data-model.md).
 
 ## Web development

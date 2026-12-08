@@ -2,6 +2,9 @@ name: iPhone app
 
 # macOS minutes cost more, so this only runs when the iPhone app changes.
 on:
+  push:
+    branches: [main]
+    paths: ['ios/**', '.github/workflows/ios.yml']
   pull_request:
     paths: ['ios/**', '.github/workflows/ios.yml']
   workflow_dispatch:

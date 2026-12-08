@@ -1,19 +1,17 @@
-import AuthenticationServices
-import CryptoKit
 import PotteryKit
 import Supabase
 import SwiftUI
 
-/// Sign in with Apple or an emailed code; when signed in, sync status and sign out.
+/// Sign in or create an account with email and password; when signed in, sync status and sign out.
 struct AccountView: View {
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
   @State private var email = ""
-  @State private var code = ""
-  @State private var codeSent = false
+  @State private var password = ""
+  @State private var creating = false
   @State private var busy = false
   @State private var error: String?
-  @State private var nonce = ""
+  @State private var notice: String?
 
   var body: some View {
     NavigationStack {
@@ -22,8 +20,11 @@ struct AccountView: View {
         if let error {
           Section { Text(error).foregroundStyle(.red) }
         }
+        if let notice {
+          Section { Text(notice) }
+        }
       }
-      .navigationTitle(model.isSignedIn ? "Account" : "Sign in")
+      .navigationTitle(model.isSignedIn ? "Account" : creating ? "Create account" : "Sign in")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
       .disabled(busy)
@@ -32,7 +33,7 @@ struct AccountView: View {
 
   @ViewBuilder private var signedIn: some View {
     Section {
-      LabeledContent("Signed in as", value: model.userEmail ?? "Apple ID")
+      LabeledContent("Signed in as", value: model.userEmail ?? "Unknown")
       Label(model.statusText, systemImage: model.statusSymbol)
       Button("Sync now") { Task { await model.syncNow() } }
     }
@@ -47,85 +48,58 @@ struct AccountView: View {
 
   @ViewBuilder private var signIn: some View {
     Section {
-      SignInWithAppleButton(.continue) { request in
-        nonce = Self.randomNonce()
-        request.requestedScopes = [.email]
-        request.nonce = Self.sha256(nonce)
-      } onCompletion: { result in
-        Task { await appleSignIn(result) }
-      }
-      .frame(height: 46)
-      .listRowInsets(EdgeInsets())
+      TextField("Email", text: $email)
+        .textContentType(.username).keyboardType(.emailAddress)
+        .textInputAutocapitalization(.never).autocorrectionDisabled()
+      SecureField("Password", text: $password)
+        .textContentType(creating ? .newPassword : .password)
+      Button(creating ? "Create account" : "Sign in") { Task { await submit() } }
+        .disabled(!email.contains("@") || password.count < 6)
     } footer: {
       Text("Keep your library on this iPhone and the website. Designs you made before signing in come along.")
     }
-
-    Section(codeSent ? "Enter the code we emailed to \(email)" : "Or use your email") {
-      if !codeSent {
-        TextField("you@example.com", text: $email)
-          .textContentType(.emailAddress).keyboardType(.emailAddress)
-          .textInputAutocapitalization(.never).autocorrectionDisabled()
-        Button("Email me a sign-in code") { Task { await sendCode() } }
+    Section {
+      Button(creating ? "Already have an account? Sign in" : "New here? Create an account") {
+        creating.toggle(); error = nil; notice = nil
+      }
+      if !creating {
+        Button("Forgot your password?") { Task { await resetPassword() } }
           .disabled(!email.contains("@"))
+      }
+    }
+  }
+
+  private var trimmedEmail: String { email.trimmingCharacters(in: .whitespaces) }
+
+  private func submit() async {
+    guard let supabase = model.supabase else { return }
+    busy = true; defer { busy = false }
+    error = nil; notice = nil
+    do {
+      if creating {
+        let res = try await supabase.auth.signUp(email: trimmedEmail, password: password)
+        if res.session == nil {
+          notice = "We sent a confirmation link to \(trimmedEmail). Open it, then sign in here."
+          creating = false
+          password = ""
+          return
+        }
       } else {
-        TextField("Code", text: $code)
-          .textContentType(.oneTimeCode).keyboardType(.numberPad)
-        Button("Sign in") { Task { await verifyCode() } }
-          .disabled(code.trimmingCharacters(in: .whitespaces).count < 6)
-        Button("Use a different email") { codeSent = false; code = "" }
+        _ = try await supabase.auth.signIn(email: trimmedEmail, password: password)
       }
-    }
-  }
-
-  private func appleSignIn(_ result: Result<ASAuthorization, Error>) async {
-    guard let supabase = model.supabase else { return }
-    switch result {
-    case .failure(let e):
-      if (e as? ASAuthorizationError)?.code != .canceled { error = e.localizedDescription }
-    case .success(let auth):
-      guard let cred = auth.credential as? ASAuthorizationAppleIDCredential,
-            let tokenData = cred.identityToken, let token = String(data: tokenData, encoding: .utf8) else {
-        error = "Apple didn't return a sign-in token."
-        return
-      }
-      busy = true; defer { busy = false }
-      do {
-        _ = try await supabase.auth.signInWithIdToken(credentials: .init(provider: .apple, idToken: token, nonce: nonce))
-        dismiss()
-      } catch { self.error = error.localizedDescription }
-    }
-  }
-
-  private func sendCode() async {
-    guard let supabase = model.supabase else { return }
-    busy = true; defer { busy = false }
-    error = nil
-    do {
-      try await supabase.auth.signInWithOTP(email: email.trimmingCharacters(in: .whitespaces), shouldCreateUser: true)
-      codeSent = true
-    } catch { self.error = error.localizedDescription }
-  }
-
-  private func verifyCode() async {
-    guard let supabase = model.supabase else { return }
-    busy = true; defer { busy = false }
-    error = nil
-    do {
-      _ = try await supabase.auth.verifyOTP(
-        email: email.trimmingCharacters(in: .whitespaces),
-        token: code.filter { !$0.isWhitespace }, type: .email
-      )
+      password = ""
       dismiss()
     } catch { self.error = error.localizedDescription }
   }
 
-  static func randomNonce(length: Int = 32) -> String {
-    let chars = Array("0123456789ABCDEFGHIJKLMNOPQRSTUVXYZabcdefghijklmnopqrstuvwxyz-._")
-    var g = SystemRandomNumberGenerator()
-    return String((0..<length).map { _ in chars.randomElement(using: &g)! })
-  }
-
-  static func sha256(_ s: String) -> String {
-    SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined()
+  // The reset link opens the website, where you choose a new password.
+  private func resetPassword() async {
+    guard let supabase = model.supabase else { return }
+    busy = true; defer { busy = false }
+    error = nil; notice = nil
+    do {
+      try await supabase.auth.resetPasswordForEmail(trimmedEmail)
+      notice = "If \(trimmedEmail) has an account, we sent it a link to choose a new password."
+    } catch { self.error = error.localizedDescription }
   }
 }
