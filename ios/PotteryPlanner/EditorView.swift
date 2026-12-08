@@ -104,6 +104,7 @@ private func hideKeyboard() {
 
 private struct EditorContent: View {
   @Bindable var ed: EditorModel
+  @State private var showSizes = Screenshots.scene == "sizes"
   let volUnit: VolumeUnit
   let wUnit: WeightUnit
   let commit: () -> Void
@@ -145,6 +146,11 @@ private struct EditorContent: View {
               Rectangle().stroke(style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])).foregroundStyle(.gray).frame(width: 18, height: 1)
             }
             Spacer()
+            Button { showSizes = true } label: { Label("Sizes", systemImage: "ruler") }
+              .buttonStyle(.bordered)
+              .popover(isPresented: $showSizes) {
+                sizesTable(r, kT).presentationCompactAdaptation(.popover)
+              }
             Button(ed.editing ? "Done editing" : "Edit shape") {
               ed.editing.toggle()
               if !ed.editing { ed.select(.wall, -1) }
@@ -163,29 +169,6 @@ private struct EditorContent: View {
 
           if ed.editing { pointInfo }
         }
-
-        // Fired / thrown table
-        VStack(spacing: 6) {
-          HStack {
-            Text("outside ") + Text("/ inside").foregroundStyle(Color.water)
-            Spacer()
-            Text("Fired").frame(width: 100, alignment: .trailing).fontWeight(ed.fired ? .semibold : .regular)
-            Text("Thrown").frame(width: 100, alignment: .trailing).fontWeight(ed.fired ? .regular : .semibold)
-          }
-          .font(.caption.smallCaps()).foregroundStyle(.secondary)
-          Divider()
-          let rim = ed.design.pts.last!, base = ed.design.pts[0]
-          tableRow("Height / depth", r.H, r.depth, r.ok, kT)
-          tableRow("Rim Ø", rim.x * 2, r.inRimR * 2, r.ok, kT)
-          tableRow("Widest Ø", r.maxR * 2, r.inMaxR * 2, r.ok, kT)
-          tableRow("Base / floor Ø", base.x * 2, r.inFloorR * 2, r.ok, kT)
-          Divider()
-          simpleRow("Wall", "\(Format.fx(ed.design.wall * 10)) mm", "\(Format.fx(ed.design.wall * 10 * kT)) mm")
-          simpleRow("Floor", "\(Format.fx(ed.design.floor * 10)) mm", "\(Format.fx(ed.design.floor * 10 * kT)) mm")
-          simpleRow("Capacity", Format.volume(r.brimVol, volUnit), Format.volume(r.brimVol * pow(kT, 3), volUnit))
-        }
-        .font(.subheadline).monospacedDigit()
-        .padding(12).background(RoundedRectangle(cornerRadius: 12).fill(Color(.secondarySystemBackground)))
 
         // Form
         section("Form", badge: ed.fired ? "fired sizes" : "thrown sizes") {
@@ -334,6 +317,32 @@ private struct EditorContent: View {
       Text("Tap a point to select it, then drag it or its handles anywhere, even to the centre line to close the form. Double-tap the wall to add a point. The trim tool draws the clay as thrown, before trimming.")
         .font(.caption).foregroundStyle(.secondary)
     }
+  }
+
+  /// Fired and thrown sizes side by side, shown in a popover from the drawing.
+  private func sizesTable(_ r: Results, _ kT: Double) -> some View {
+    VStack(spacing: 6) {
+      HStack {
+        Text("outside ") + Text("/ inside").foregroundStyle(Color.water)
+        Spacer()
+        Text("Fired").frame(width: 100, alignment: .trailing).fontWeight(ed.fired ? .semibold : .regular)
+        Text("Thrown").frame(width: 100, alignment: .trailing).fontWeight(ed.fired ? .regular : .semibold)
+      }
+      .font(.caption.smallCaps()).foregroundStyle(.secondary)
+      Divider()
+      let rim = ed.design.pts.last!, base = ed.design.pts[0]
+      tableRow("Height / depth", r.H, r.depth, r.ok, kT)
+      tableRow("Rim Ø", rim.x * 2, r.inRimR * 2, r.ok, kT)
+      tableRow("Widest Ø", r.maxR * 2, r.inMaxR * 2, r.ok, kT)
+      tableRow("Base / floor Ø", base.x * 2, r.inFloorR * 2, r.ok, kT)
+      Divider()
+      simpleRow("Wall", "\(Format.fx(ed.design.wall * 10)) mm", "\(Format.fx(ed.design.wall * 10 * kT)) mm")
+      simpleRow("Floor", "\(Format.fx(ed.design.floor * 10)) mm", "\(Format.fx(ed.design.floor * 10 * kT)) mm")
+      simpleRow("Capacity", Format.volume(r.brimVol, volUnit), Format.volume(r.brimVol * pow(kT, 3), volUnit))
+    }
+    .font(.subheadline).monospacedDigit()
+    .padding(16)
+    .frame(width: 340)
   }
 
   private func tile(_ label: String, _ value: String, _ sub: String) -> some View {
