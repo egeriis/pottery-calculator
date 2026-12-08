@@ -284,14 +284,14 @@ private struct EditorContent: View {
       .disabled(!enabled).opacity(enabled ? 1 : 0.35)
       .accessibilityLabel(label)
     }
-    return VStack(spacing: 2) {
+    return HStack(spacing: 2) {
       tool("plus", "Add point", enabled: ed.design.canAddPoint(line)) {
         if let j = ed.design.addPointInBiggestGap(line: line) { ed.select(line, j); commit() }
       }
       tool("minus", "Remove point", enabled: hasSel && !isEnd, role: .destructive) {
         ed.design.removePoint(i, line: line); ed.select(.wall, -1); commit()
       }
-      Divider().frame(width: 28).padding(.vertical, 3)
+      Divider().frame(height: 26).padding(.horizontal, 3)
       tool("point.topleft.down.to.point.bottomright.curvepath", isEnd ? "Curved" : "Smooth", on: mode == .smooth, enabled: hasSel) {
         ed.design.setPointMode(i, .smooth, line: line); commit()
       }
@@ -301,7 +301,7 @@ private struct EditorContent: View {
       tool("line.diagonal", "Straight", on: mode == .straight, enabled: hasSel) {
         ed.design.setPointMode(i, .straight, line: line); commit()
       }
-      Divider().frame(width: 28).padding(.vertical, 3)
+      Divider().frame(height: 26).padding(.horizontal, 3)
       tool("square.bottomhalf.filled", hasTrim ? "Remove trim outline" : "Draw trim outline", on: hasTrim) {
         if hasTrim { ed.design.removeTrimOutline(); ed.select(.wall, -1) }
         else { ed.design.addTrimOutline(); ed.select(.trim, 1) }
@@ -309,7 +309,7 @@ private struct EditorContent: View {
       }
       let count = line == .trim ? n : n - 2, maxCount = line == .trim ? Design.maxTrimPoints : Design.maxWallPoints
       Text("\(line == .trim ? "trim " : "")\(count)/\(maxCount)").font(.caption2).monospacedDigit().foregroundStyle(.secondary)
-        .padding(.top, 2).accessibilityLabel("\(count) of \(maxCount) \(line == .trim ? "trim outline" : "wall") points")
+        .padding(.horizontal, 6).accessibilityLabel("\(count) of \(maxCount) \(line == .trim ? "trim outline" : "wall") points")
     }
     .padding(4)
     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
