@@ -32,7 +32,6 @@ final class FakeRemote: DesignRemote, @unchecked Sendable {
   }
 }
 
-@MainActor
 final class SyncTests: XCTestCase {
   func testTimestamps() {
     XCTAssertEqual(Timestamp.parse("2026-12-08T01:40:43.123456+00:00"), Timestamp.parse("2026-12-08T01:40:43.123Z"))
@@ -48,6 +47,7 @@ final class SyncTests: XCTestCase {
     XCTAssertFalse(json.keys.contains("server_updated_at"))
   }
 
+  @MainActor
   func testTwoDevices() async throws {
     let server = FakeRemote()
     let web = SyncEngine(library: Library(fileURL: nil), remote: server)
