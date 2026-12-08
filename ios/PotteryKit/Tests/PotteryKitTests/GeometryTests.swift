@@ -47,7 +47,17 @@ final class GeometryTests: XCTestCase {
   func testPotFileRoundTrip() throws {
     let d = Design.default
     let json = try PotFile(d).json()
-    XCTAssertEqual(Design.fromJSON(json), d)
+    let back = try XCTUnwrap(Design.fromJSON(json))
+    XCTAssertEqual(back.name, d.name)
+    XCTAssertEqual(back.pts.count, d.pts.count)
+    // Linux's JSON parser can be off in the last bit, so compare closely rather than exactly.
+    for (a, b) in zip(back.pts, d.pts) {
+      for (x, y) in [(a.x, b.x), (a.y, b.y), (a.hin.dx, b.hin.dx), (a.hin.dy, b.hin.dy), (a.hout.dx, b.hout.dx), (a.hout.dy, b.hout.dy)] {
+        XCTAssertEqual(x, y, accuracy: 1e-12)
+      }
+      XCTAssertEqual(a.type, b.type)
+    }
+    XCTAssertEqual(Geometry.compute(back).brimVol, Geometry.compute(d).brimVol, accuracy: 1e-9)
   }
 
   func testOldFilesGetHandles() {
