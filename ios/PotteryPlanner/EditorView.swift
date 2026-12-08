@@ -126,13 +126,15 @@ private struct EditorContent: View {
           .onChange(of: ed.design.name) { commit() }
 
         // Results
-        HStack(spacing: 12) {
+        HStack(spacing: 0) {
           tile("Capacity, fired", Format.volume(r.brimVol, volUnit), "\(Format.volume(r.fillVol, volUnit)) to fill line")
+          Divider().padding(.vertical, 10)
           tile("Raw clay", Format.weight(clay.total, wUnit),
-               clay.fromOutline ? "\(Format.weight(clay.inPot, wUnit)) in the pot + \(Format.weight(clay.trimmed, wUnit)) trimmed away"
-               : ed.design.trim > 0 ? "\(Format.weight(clay.inPot, wUnit)) in the pot + \(Format.fx(ed.design.trim, 0))% trimming"
+               clay.fromOutline ? "\(Format.weight(clay.inPot, wUnit)) + \(Format.weight(clay.trimmed, wUnit)) trimmed"
+               : ed.design.trim > 0 ? "\(Format.weight(clay.inPot, wUnit)) + \(Format.fx(ed.design.trim, 0))% trimming"
                                   : "\(Format.volume(clay.wetVolume, volUnit)) of wet clay")
         }
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color(.secondarySystemBackground)))
         ForEach(r.warnings, id: \.self) { Text($0).font(.footnote).foregroundStyle(.red) }
 
         // Canvas
@@ -333,14 +335,14 @@ private struct EditorContent: View {
   }
 
   private func tile(_ label: String, _ value: String, _ sub: String) -> some View {
-    VStack(alignment: .leading, spacing: 2) {
+    VStack(alignment: .leading, spacing: 0) {
       Text(label).font(.caption).foregroundStyle(.secondary)
-      Text(value).font(.title2.weight(.semibold)).monospacedDigit().minimumScaleFactor(0.6).lineLimit(1)
-      Text(sub).font(.caption).foregroundStyle(.secondary).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+      Text(value).font(.title3.weight(.semibold)).monospacedDigit().minimumScaleFactor(0.6).lineLimit(1)
+      Text(sub).font(.caption2).foregroundStyle(.secondary).monospacedDigit().minimumScaleFactor(0.8).lineLimit(1)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(12)
-    .background(RoundedRectangle(cornerRadius: 12).fill(Color(.secondarySystemBackground)))
+    .padding(.horizontal, 12)
+    .padding(.vertical, 8)
   }
 
   private func tableRow(_ name: String, _ outside: Double, _ inside: Double, _ ok: Bool, _ kT: Double) -> some View {
