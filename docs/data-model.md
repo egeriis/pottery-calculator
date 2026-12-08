@@ -1,0 +1,46 @@
+# Library and sync
+
+## A design
+
+A design is the `.pot.json` format the original app saved, version 2:
+
+```json
+{
+  "app": "pottery-planner", "version": 2, "units": "fired cm",
+  "name": "Mug", "shrink": 12, "wall": 0.55, "floor": 0.7, "fill": 1.0, "density": 1.9, "trim": 10,
+  "pts": [{ "x": 3.8, "y": 0, "type": "smooth", "hin": { "dx": 0, "dy": 0 }, "hout": { "dx": 0.2, "dy": 1 } }]
+}
+```
+
+Lengths are fired cm (`wall` and `floor` too, even though the app shows them in mm), `shrink`
+and `trim` are percentages, and `density` is g/cm³. `pts` runs from the base corner up the outer
+wall to the rim, with bezier handles as offsets.
+
+## The database
+
+`supabase/migrations/…_designs.sql` creates one table, `designs`:
+
+| column | meaning |
+| --- | --- |
+| `id` | uuid, made by the device that created the design |
+| `user_id` | owner; row level security lets people see and change only their own |
+| `name` | the design's name |
+| `data` | the design above, without `name` |
+| `updated_at` | when the design was last edited, set by the editing device |
+| `deleted_at` | set instead of deleting, so offline devices learn about deletes |
+| `server_updated_at` | set by the database on every accepted write |
+
+## Sync
+
+Both apps keep the whole library on the device and work without a connection. A sync:
+
+1. **Push**: upload every design changed on this device (`upsert` by `id`).
+2. **Pull**: download rows whose `server_updated_at` is newer than the last pull (minus 5 minutes, to be safe).
+
+Conflicts go to the **newest edit**: the database ignores an upload whose `updated_at` is older
+than the stored row's, and a device ignores a download older than its own copy. So if the phone
+edits a design offline in the morning and the website edits it in the afternoon, the afternoon
+version wins on both once the phone reconnects.
+
+Signing out removes the account's designs from that device. Designs made before signing in
+for the first time are added to the account.

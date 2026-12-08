@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f6f1ea" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1c1815" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<title>Pottery Planner</title>
+</head>
+<body>
+<header>
+  <button class="btn lib-btn" id="libBtn" aria-controls="library">Library</button>
+  <h1>Pottery Planner</h1>
+  <input class="name" id="name" aria-label="Design name" spellcheck="false">
+  <button class="btn" id="exportBtn" title="Download this design as a .pot.json file">Export</button>
+  <button class="btn" id="importBtn" title="Add .pot.json files to your library">Import</button>
+  <input type="file" id="fileInput" accept=".json,application/json" multiple hidden>
+  <div class="spacer"></div>
+  <div class="group">Volume
+    <div class="seg" data-key="volUnit"><button data-v="ml">ml</button><button data-v="floz">fl oz</button></div>
+  </div>
+  <div class="group">Weight
+    <div class="seg" data-key="wUnit"><button data-v="g">g</button><button data-v="lb">lbs</button></div>
+  </div>
+  <button class="btn" id="acctBtn">Sign in</button>
+</header>
+
+<main>
+  <section class="stage">
+    <div class="toolbar">
+      <div class="seg" data-key="view"><button data-v="fired">Fired</button><button data-v="thrown">Thrown</button></div>
+      <div class="legend"><span><i></i><span id="lgPrimary">fired</span></span><span><i class="ghost"></i><span id="lgGhost">thrown</span></span></div>
+      <button class="btn edit-toggle" id="editToggle">Edit shape</button>
+      <div class="pt-tools" id="ptTools" hidden>
+        <div class="seg" id="ptType">
+          <button data-v="smooth" title="Handles stay in line for a smooth curve">Smooth</button>
+          <button data-v="sharp" title="Handles move independently for a sharp corner">Sharp</button>
+          <button data-v="straight" title="No handles: straight lines into this point">Straight</button>
+        </div>
+        <span class="pt-info" id="ptInfo"></span>
+      </div>
+    </div>
+    <svg id="canvas" role="img" aria-label="Pot cross-section"></svg>
+    <div class="hint" id="hint">Click a point to select it, then drag it or its handles · Alt-drag a handle for a sharp corner · double-click a point to switch smooth/sharp · double-click the wall to add a point (up to 5) · Delete removes the selected point</div>
+  </section>
+
+  <aside class="side">
+    <section class="card" id="results"></section>
+    <section class="card" id="controls">
+      <h2>Form <span class="badge" id="editingBadge"></span></h2>
+      <div class="fields">
+        <div class="colhead">Outside</div><div class="colhead in">Inside</div>
+        <div class="field"><label for="f-h">Height <span class="unit">cm</span></label><input id="f-h" type="number" step="0.1" min="0.5"></div>
+        <div class="field inside"><label for="f-depth">Depth <span class="unit">cm</span></label><input id="f-depth" type="number" step="0.1" min="0.1"></div>
+        <div class="field"><label for="f-rim">Rim Ø <span class="unit">cm</span></label><input id="f-rim" type="number" step="0.1" min="0.5"></div>
+        <div class="field inside"><label for="f-rim-in">Rim Ø <span class="unit">cm</span></label><input id="f-rim-in" type="number" step="0.1" min="0.1"></div>
+        <div class="field"><label for="f-max">Widest Ø <span class="unit">cm</span></label><input id="f-max" type="number" step="0.1" min="0.5"></div>
+        <div class="field inside"><label for="f-max-in">Widest Ø <span class="unit">cm</span></label><input id="f-max-in" type="number" step="0.1" min="0.1"></div>
+        <div class="field"><label for="f-base">Base Ø <span class="unit">cm</span></label><input id="f-base" type="number" step="0.1" min="0.5"></div>
+        <div class="field inside"><label for="f-floor-in">Floor Ø <span class="unit">cm</span></label><input id="f-floor-in" type="number" step="0.1" min="0.1"></div>
+        <hr>
+        <div class="field"><label for="f-wall">Wall <span class="unit">mm</span></label><input id="f-wall" type="number" step="0.5" min="1"></div>
+        <div class="field"><label for="f-floor">Floor <span class="unit">mm</span></label><input id="f-floor" type="number" step="0.5" min="1"></div>
+        <div class="field"><label for="f-fill">Fill line below rim <span class="unit">cm</span></label><input id="f-fill" type="number" step="0.1" min="0"></div>
+      </div>
+      <div class="pts-row">
+        <span id="ptCount"></span><span class="spacer"></span>
+        <button class="btn" id="addPt">Add point</button>
+        <button class="btn" id="delPt">Remove point</button>
+      </div>
+    </section>
+    <section class="card" id="clay">
+      <h2>Clay</h2>
+      <div class="fields">
+        <div class="field"><label for="f-shrink">Shrinkage <span class="unit">%</span></label><input id="f-shrink" type="number" step="0.5" min="0" max="40"></div>
+        <div class="field"><label for="f-density">Wet clay density <span class="unit">g/cm³</span></label><input id="f-density" type="number" step="0.05" min="0.5"></div>
+        <div class="field"><label for="f-trim-preset">Trimming allowance</label>
+          <select id="f-trim-preset">
+            <option value="0">None</option>
+            <option value="10">Mug or cylinder · 10%</option>
+            <option value="25">Casserole · 25%</option>
+            <option value="50">Tall jar or vase · 50%</option>
+            <option value="60">Bowl · 60%</option>
+            <option value="75">Plate · 75%</option>
+            <option value="90">Teapot with lid and spout · 90%</option>
+            <option value="custom">Custom</option>
+          </select>
+        </div>
+        <div class="field"><label for="f-trim">Extra clay <span class="unit">%</span></label><input id="f-trim" type="number" step="5" min="0" max="300"></div>
+      </div>
+      <p class="note">Shrinkage is total linear shrinkage, wet to fired, applied the same way to every dimension. Raw clay weight is the thrown (wet) clay volume times the density, plus the trimming allowance. The presets come from comparing this calculator with Lakeside Pottery’s clay-weight chart; they cover clay trimmed away from thick bottoms and foot rings, and for teapots the lid and spout. Handles aren’t included.</p>
+    </section>
+  </aside>
+</main>
+
+<div class="scrim" id="scrim" hidden></div>
+<nav class="drawer" id="library" aria-label="Library" aria-hidden="true">
+  <div class="drawer-head">
+    <h2>Library</h2>
+    <button class="btn" id="libNew">New design</button>
+    <button class="icon-btn" id="libClose" aria-label="Close library">×</button>
+  </div>
+  <ul id="libList"></ul>
+</nav>
+
+<dialog id="authDlg">
+  <button class="icon-btn dlg-close" id="authClose" aria-label="Close">×</button>
+  <div class="dlg-body">
+    <div data-view="signin">
+      <div class="dlg-body" style="padding:0">
+        <h2>Sign in</h2>
+        <p>Keep your library on this website and the iPhone app. Designs you made before signing in come along.</p>
+        <button class="btn apple" id="appleBtn">Continue with Apple</button>
+        <div class="or">or</div>
+        <form id="emailForm">
+          <input id="emailInput" type="email" autocomplete="email" placeholder="you@example.com" required>
+          <button class="btn primary" id="emailSend">Email me a sign-in code</button>
+        </form>
+      </div>
+    </div>
+    <div data-view="code" hidden>
+      <div class="dlg-body" style="padding:0">
+        <h2>Check your email</h2>
+        <p>We sent a code to <strong id="codeTo"></strong>. Type it here, or open the link in the email on this device.</p>
+        <form id="codeForm">
+          <input id="codeInput" inputmode="numeric" autocomplete="one-time-code" placeholder="Code" required>
+          <button class="btn primary" id="codeVerify">Sign in</button>
+        </form>
+        <button class="link" id="codeBack">Use a different email</button>
+      </div>
+    </div>
+    <div data-view="account" hidden>
+      <div class="dlg-body" style="padding:0">
+        <h2>Account</h2>
+        <p id="acctEmail"></p>
+        <p id="acctStatus"></p>
+        <button class="btn" id="syncNow">Sync now</button>
+        <button class="btn" id="signOut">Sign out</button>
+        <p>Signing out removes the library from this browser. It stays in your account.</p>
+      </div>
+    </div>
+    <div id="authMsg" role="alert"></div>
+  </div>
+</dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

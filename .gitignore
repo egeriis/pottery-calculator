@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.env
+.env.local
+.vercel
+.DS_Store
+# Swift / Xcode
+.build/
+DerivedData/
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+ios/PotteryPlanner.xcodeproj/
+ios/Config/Secrets.xcconfig

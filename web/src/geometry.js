@@ -1,0 +1,236 @@
+// Pottery Planner geometry. Pure functions, no DOM: the web app, the tests and the
+// fixture generator all use this file, and the iPhone app's Swift port must match it.
+//
+// All geometry is stored as fired dimensions in cm. Profile anchors run from the
+// base corner (first) up the outer wall to the rim (last); x is radius, y is height.
+// Each anchor has bezier handles (hin/hout) as offsets, and a type: 'smooth' keeps
+// the two handles in line, 'sharp' lets them move independently.
+
+export const MAX_WALL_POINTS = 5;
+export const ML_PER_FLOZ = 29.5735;
+export const G_PER_LB = 453.592;
+export const DESIGN_KEYS = ['shrink', 'wall', 'floor', 'fill', 'density', 'trim'];
+
+export const DEFAULT_DESIGN = Object.freeze({
+  name: 'Untitled pot',
+  shrink: 12, wall: 0.55, floor: 0.7, fill: 1.0, density: 1.9, trim: 10,
+  pts: withAutoHandles([{ x: 3.8, y: 0 }, { x: 4.4, y: 3 }, { x: 4.3, y: 7 }, { x: 4.0, y: 10 }]),
+});
+
+export function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+// Accepts a .pot.json object (or anything shaped like a design) and returns a clean
+// design { name, shrink, wall, floor, fill, density, trim, pts }, or null.
+export function sanitize(o) {
+  if (!o || !Array.isArray(o.pts) || o.pts.length < 2) return null;
+  const s = { ...clone(DEFAULT_DESIGN), ...o };
+  const okH = h => h && isFinite(+h.dx) && isFinite(+h.dy);
+  const hadHandles = o.pts.every(p => okH(p.hin) && okH(p.hout));
+  s.pts = o.pts.slice(0, MAX_WALL_POINTS + 2).map(p => ({
+    x: +p.x, y: +p.y, type: p.type === 'sharp' ? 'sharp' : 'smooth',
+    hin: okH(p.hin) ? { dx: +p.hin.dx, dy: +p.hin.dy } : { dx: 0, dy: 0 },
+    hout: okH(p.hout) ? { dx: +p.hout.dx, dy: +p.hout.dy } : { dx: 0, dy: 0 },
+  }));
+  if (s.pts.some(p => !isFinite(p.x) || !isFinite(p.y))) return null;
+  if (!hadHandles) s.pts = withAutoHandles(s.pts); // designs saved before handles existed
+  for (const k of DESIGN_KEYS) s[k] = isFinite(+s[k]) ? +s[k] : DEFAULT_DESIGN[k];
+  s.pts[0].y = 0;
+  const out = { name: typeof s.name === 'string' && s.name ? s.name : DEFAULT_DESIGN.name, pts: s.pts };
+  for (const k of DESIGN_KEYS) out[k] = s[k];
+  return out;
+}
+
+// The shared design format: what .pot.json files hold, and what the database stores
+// in designs.data (without the name, which has its own column there).
+export function toPotFile(design) {
+  const { name, shrink, wall, floor, fill, density, trim, pts } = design;
+  return { app: 'pottery-planner', version: 2, units: 'fired cm', name, shrink, wall, floor, fill, density, trim, pts };
+}
+
+// ---------- geometry ----------
+
+export const hlen = h => Math.hypot(h.dx, h.dy);
+
+// Handles for a smooth curve, pointing along the line between the neighbours.
+export function autoHandle(pts, i) {
+  const p = pts[i], a = pts[i - 1], b = pts[i + 1];
+  p.type = p.type || 'smooth';
+  if (!a) { p.hin = { dx: 0, dy: 0 }; p.hout = { dx: (b.x - p.x) / 3, dy: (b.y - p.y) / 3 }; return; }
+  if (!b) { p.hout = { dx: 0, dy: 0 }; p.hin = { dx: (a.x - p.x) / 3, dy: (a.y - p.y) / 3 }; return; }
+  let tx = b.x - a.x, ty = b.y - a.y; const L = Math.hypot(tx, ty) || 1; tx /= L; ty /= L;
+  const lo = Math.hypot(b.x - p.x, b.y - p.y) / 3, li = Math.hypot(p.x - a.x, p.y - a.y) / 3;
+  p.hout = { dx: tx * lo, dy: ty * lo };
+  p.hin = { dx: -tx * li, dy: -ty * li };
+}
+export function withAutoHandles(pts) {
+  pts = pts.map(p => ({ x: p.x, y: p.y, type: 'smooth' }));
+  pts.forEach((_, i) => autoHandle(pts, i));
+  return pts;
+}
+
+export function segCtrl(pts, i) {
+  const a = pts[i], b = pts[i + 1];
+  return [a, { x: a.x + a.hout.dx, y: a.y + a.hout.dy }, { x: b.x + b.hin.dx, y: b.y + b.hin.dy }, b];
+}
+export function bez(c, t) {
+  const u = 1 - t, A = u * u * u, B = 3 * u * u * t, C = 3 * u * t * t, D = t * t * t;
+  return { x: A * c[0].x + B * c[1].x + C * c[2].x + D * c[3].x, y: A * c[0].y + B * c[1].y + C * c[2].y + D * c[3].y };
+}
+
+export function sampleOuter(pts, per = 48) {
+  const out = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const c = segCtrl(pts, i);
+    for (let j = 0; j < per; j++) {
+      const q = bez(c, j / per); q.x = Math.max(0, q.x);
+      if (j === 0 && i > 0 && pts[i].type === 'sharp') q.corner = true;
+      out.push(q);
+    }
+  }
+  const last = pts[pts.length - 1];
+  out.push({ x: last.x, y: last.y });
+  return out;
+}
+
+function segIntersect(a, b, c, d) {
+  const rx = b.x - a.x, ry = b.y - a.y, sx = d.x - c.x, sy = d.y - c.y;
+  const den = rx * sy - ry * sx;
+  if (Math.abs(den) < 1e-12) return null;
+  const t = ((c.x - a.x) * sy - (c.y - a.y) * sx) / den;
+  const u = ((c.x - a.x) * ry - (c.y - a.y) * rx) / den;
+  return t > 0 && t < 1 && u > 0 && u < 1 ? { x: a.x + rx * t, y: a.y + ry * t } : null;
+}
+
+// Cut out the little loops an offset curve makes where the wall bends tighter than its thickness.
+function removeLoops(p, W = 90) {
+  const out = [];
+  let i = 0;
+  while (i < p.length) {
+    out.push(p[i]);
+    if (i + 1 >= p.length) break;
+    let cut = -1, hit = null;
+    for (let j = Math.min(p.length - 2, i + W); j >= i + 2; j--) {
+      const x = segIntersect(p[i], p[i + 1], p[j], p[j + 1]);
+      if (x) { cut = j; hit = x; break; }
+    }
+    if (cut >= 0) { out.push(hit); i = cut + 1; } else i++;
+  }
+  return out;
+}
+
+// Offset the outer wall inward by the wall thickness, measured perpendicular to the wall.
+// Sharp corners get a mitred inner corner so the wall keeps its full thickness there.
+function offsetInward(poly, t) {
+  const n = poly.length, raw = [];
+  const unit = (a, b) => { const x = b.x - a.x, y = b.y - a.y, L = Math.hypot(x, y) || 1; return { x: x / L, y: y / L }; };
+  for (let i = 0; i < n; i++) {
+    const p = poly[i];
+    let q;
+    if (p.corner && i > 0 && i < n - 1) {
+      const t1 = unit(poly[i - 1], p), t2 = unit(p, poly[i + 1]);
+      const n1 = { x: -t1.y, y: t1.x }, n2 = { x: -t2.y, y: t2.x };
+      let mx = n1.x + n2.x, my = n1.y + n2.y;
+      const d = 1 + n1.x * n2.x + n1.y * n2.y;
+      let f = d > 1e-3 ? t / d : 0;
+      if (Math.hypot(mx, my) * f > 4 * t) f = 4 * t / (Math.hypot(mx, my) || 1); // cap needle-sharp spikes
+      q = { x: p.x + mx * f, y: p.y + my * f };
+    } else {
+      const tg = unit(poly[Math.max(i - 1, 0)], poly[Math.min(i + 1, n - 1)]);
+      q = { x: p.x - tg.y * t, y: p.y + tg.x * t };
+    }
+    q.x = Math.max(0, q.x);
+    raw.push(q);
+  }
+  return removeLoops(raw);
+}
+
+// Inner wall from the top of the floor up to the inside of the rim.
+function innerProfile(outer, wall, floor) {
+  const inn = offsetInward(outer, wall);
+  const i = inn.findIndex(p => p.y >= floor);
+  if (i < 0) return [];
+  let start;
+  if (i === 0) {
+    const a = inn[0], b = inn[1] || inn[0];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    start = dy > 1e-6 ? { x: Math.max(0, a.x - dx * (a.y - floor) / dy), y: floor } : { x: a.x, y: floor };
+  } else {
+    const a = inn[i - 1], b = inn[i], w = (floor - a.y) / (b.y - a.y);
+    start = { x: a.x + (b.x - a.x) * w, y: floor };
+  }
+  const rest = inn.slice(i).filter(p => !(p.x === start.x && p.y === start.y));
+  return [start, ...rest.map(p => ({ x: p.x, y: p.y }))];
+}
+
+// Inner wall clipped at a liquid level.
+function cavityChain(inner, level) {
+  const out = [inner[0]];
+  for (let i = 1; i < inner.length; i++) {
+    const a = inner[i - 1], b = inner[i];
+    if (b.y >= level) {
+      const w = b.y === a.y ? 0 : (level - a.y) / (b.y - a.y);
+      out.push({ x: a.x + (b.x - a.x) * w, y: level });
+      return out;
+    }
+    out.push(b);
+  }
+  return out;
+}
+
+// Volume of revolution about the vertical axis for a closed profile loop: ∮ πx² dy.
+export function loopVolume(loop) {
+  let v = 0;
+  for (let i = 0; i < loop.length; i++) {
+    const a = loop[i], b = loop[(i + 1) % loop.length];
+    v += (b.y - a.y) * (a.x * a.x + a.x * b.x + b.x * b.x);
+  }
+  return Math.abs(v) * Math.PI / 3;
+}
+
+export function compute(s) {
+  const outer = sampleOuter(s.pts);
+  const H = s.pts[s.pts.length - 1].y;
+  const res = { outer, H, warn: [] };
+  let mr = { r: 0, y: 0 };
+  for (const p of outer) if (p.x > mr.r) mr = { r: p.x, y: p.y };
+  res.maxR = mr.r; res.maxY = mr.y;
+
+  const inner = s.floor < H ? innerProfile(outer, s.wall, s.floor) : [];
+  res.inner = inner;
+  if (inner.length < 2) {
+    res.warn.push('The floor is thicker than the pot is tall.');
+    Object.assign(res, { ok: false, clay: loopVolume([{ x: 0, y: 0 }, ...outer, { x: 0, y: H }]), brimVol: 0, fillVol: 0, depth: 0, inRimR: 0, inMaxR: 0, inMaxY: 0, inFloorR: 0 });
+    return res;
+  }
+  res.ok = true;
+  const end = inner[inner.length - 1];
+  res.brim = Math.min(H, end.y);
+  res.depth = res.brim - s.floor;
+  res.fillLevel = Math.max(s.floor, res.brim - s.fill);
+  res.cavBrim = cavityChain(inner, res.brim);
+  res.cavFill = cavityChain(inner, res.fillLevel);
+  const axisLoop = c => [{ x: 0, y: s.floor }, ...c, { x: 0, y: c[c.length - 1].y }];
+  res.brimVol = loopVolume(axisLoop(res.cavBrim));
+  res.fillVol = res.fillLevel > s.floor ? loopVolume(axisLoop(res.cavFill)) : 0;
+  res.clayChain = [...outer, ...inner.slice().reverse()];
+  res.clay = loopVolume([{ x: 0, y: 0 }, ...res.clayChain, { x: 0, y: s.floor }]);
+
+  res.inRimR = end.x;
+  res.inFloorR = inner[0].x;
+  let im = { r: 0, y: 0 };
+  for (const p of res.cavBrim) if (p.x > im.r) im = { r: p.x, y: p.y };
+  res.inMaxR = im.r; res.inMaxY = im.y;
+
+  if (inner.some(p => p.x <= 1e-3)) res.warn.push('The walls meet in the middle: the wall is too thick for this form.');
+  return res;
+}
+
+export const shrinkFactor = s => 1 / (1 - Math.min(s.shrink, 60) / 100);
+export function maxRadius(pts) { let m = 0; for (const p of sampleOuter(pts, 24)) m = Math.max(m, p.x); return m; }
+export function scaleX(p, f) { p.x *= f; p.hin.dx *= f; p.hout.dx *= f; }
+
+// Raw clay weight in grams, as shown in the results panel.
+export function rawClay(s, r = compute(s)) {
+  const wet = r.clay * shrinkFactor(s) ** 3 * s.density;
+  return { inPot: wet, total: wet * (1 + s.trim / 100), wetVolume: r.clay * shrinkFactor(s) ** 3 };
+}
