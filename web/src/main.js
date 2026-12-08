@@ -1,5 +1,6 @@
 import './style.css';
-import { sanitize, toPotFile, compute, rawClay } from './geometry.js';
+import { sanitize, compute, rawClay } from './geometry.js';
+import { previewSvg } from './preview.js';
 import { createEditor } from './editor.js';
 import { createLibrary } from './library.js';
 import { createSync } from './sync.js';
@@ -9,6 +10,7 @@ import { parseTs } from './time.js';
 const $ = id => document.getElementById(id);
 
 const drawer = $('library'), scrim = $('scrim');
+const isOpen = () => !drawer.hidden;
 let renaming = null, confirmDelete = null;
 const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -23,6 +25,7 @@ const editor = createEditor({
     if (!openId) return;
     library.update(openId, design);
     sync?.schedule();
+    paintSave();
   },
 });
 
@@ -69,40 +72,46 @@ if (sync) {
 
 
 function setDrawer(on) {
-  drawer.classList.toggle('open', on);
+  drawer.hidden = !on;
   scrim.hidden = !on;
   drawer.setAttribute('aria-hidden', String(!on));
+  confirmDelete = null;
   if (on) renderLibrary();
 }
-$('libBtn').addEventListener('click', () => setDrawer(!drawer.classList.contains('open')));
+$('libBtn').addEventListener('click', () => setDrawer(!isOpen()));
 $('libClose').addEventListener('click', () => setDrawer(false));
 scrim.addEventListener('click', () => setDrawer(false));
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && drawer.classList.contains('open') && !renaming) setDrawer(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && isOpen() && !renaming) setDrawer(false); });
 $('libNew').addEventListener('click', () => { open(library.create()); sync?.schedule(500); setDrawer(false); });
 
-
-function summary(rec) {
+function details(rec) {
   const d = sanitize({ ...rec.data, name: rec.name });
-  if (!d) return '';
+  if (!d) return { svg: '', text: '' };
   const r = compute(d);
-  return `${Math.round(r.brimVol)} ml · ${Math.round(rawClay(d, r).total)} g clay`;
+  return { svg: previewSvg(d, r), text: `${Math.round(r.brimVol)} ml · ${Math.round(rawClay(d, r).total)} g clay` };
 }
 
 function renderLibrary() {
-  if (!drawer.classList.contains('open')) return;
+  if (!isOpen()) return;
   const items = library.list();
+  $('libCount').textContent = `${items.length} design${items.length === 1 ? '' : 's'}`;
   $('libList').innerHTML = items.map(rec => {
     const on = rec.id === openId;
+    const { svg, text } = details(rec);
     const name = renaming === rec.id
       ? `<input class="lib-rename" data-rename="${rec.id}" value="${esc(rec.name)}" aria-label="New name">`
       : `<button class="lib-open" data-open="${rec.id}">${esc(rec.name)}</button>`;
-    return `<li class="${on ? 'on' : ''}">
-      ${name}
-      <div class="lib-meta">${summary(rec)} · ${dateFmt.format(parseTs(rec.updatedAt))}${rec.dirty && sync && library.owner ? ' · not synced yet' : ''}</div>
-      <div class="lib-actions">
-        <button class="link" data-act="rename" data-id="${rec.id}">Rename</button>
-        <button class="link" data-act="dup" data-id="${rec.id}">Duplicate</button>
-        <button class="link danger" data-act="del" data-id="${rec.id}">${confirmDelete === rec.id ? 'Tap again to delete' : 'Delete'}</button>
+    return `<li class="lib-card${on ? ' on' : ''}">
+      <button class="lib-thumb" data-open="${rec.id}" aria-label="Open ${esc(rec.name)}">${svg}</button>
+      <div class="lib-body">
+        ${name}
+        <div class="lib-meta">${text}</div>
+        <div class="lib-meta">${on ? '<span class="lib-badge">Open now · </span>' : ''}${dateFmt.format(parseTs(rec.updatedAt))}${rec.dirty && sync && library.owner ? ' · not synced yet' : ''}</div>
+        <div class="lib-actions">
+          <button class="link" data-act="rename" data-id="${rec.id}">Rename</button>
+          <button class="link" data-act="dup" data-id="${rec.id}">Duplicate</button>
+          <button class="link danger" data-act="del" data-id="${rec.id}">${confirmDelete === rec.id ? 'Click again to delete' : 'Delete'}</button>
+        </div>
       </div>
     </li>`;
   }).join('');
@@ -118,7 +127,7 @@ $('libList').addEventListener('click', e => {
   const id = b.dataset.id;
   if (b.dataset.act !== 'del') confirmDelete = null;
   if (b.dataset.act === 'rename') { renaming = id; renderLibrary(); }
-  else if (b.dataset.act === 'dup') { open(library.duplicate(id)); sync?.schedule(500); }
+  else if (b.dataset.act === 'dup') { library.duplicate(id); sync?.schedule(500); renderLibrary(); }
   else if (b.dataset.act === 'del') {
     if (confirmDelete !== id) { confirmDelete = id; renderLibrary(); return; }
     confirmDelete = null;
@@ -148,31 +157,30 @@ $('libList').addEventListener('keydown', e => {
 });
 $('libList').addEventListener('focusout', e => { const inp = e.target.closest('[data-rename]'); if (inp) finishRename(inp, true); });
 
-// ---------- .pot.json files ----------
-
-$('exportBtn').addEventListener('click', () => {
-  const d = stripPrefs(editor.design());
-  const blob = new Blob([JSON.stringify(toPotFile(d), null, 2)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `${(d.name || 'pot').replace(/[^\w\- ]+/g, '').trim() || 'pot'}.pot.json`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-});
-$('importBtn').addEventListener('click', () => $('fileInput').click());
-$('fileInput').addEventListener('change', async e => {
-  const files = [...e.target.files];
-  e.target.value = '';
-  let last = null, bad = 0;
-  for (const f of files) {
-    try {
-      const s = sanitize(JSON.parse(await f.text()));
-      if (!s) throw new Error();
-      last = library.create(s);
-    } catch { bad++; }
+// ---------- save ----------
+// Every edit is kept in the library as you work; Save stores it right away, uploads it
+// when signed in, and confirms.
+let savedFlash = null;
+function paintSave() {
+  const b = $('saveBtn');
+  b.textContent = savedFlash ? 'Saved ✓' : 'Save';
+  b.classList.toggle('saved', !!savedFlash);
+}
+$('saveBtn').addEventListener('click', async () => {
+  if (!openId) return;
+  library.update(openId, stripPrefs(editor.design()));
+  clearTimeout(savedFlash);
+  savedFlash = setTimeout(() => { savedFlash = null; paintSave(); }, 2000);
+  paintSave();
+  if (sync && library.owner) {
+    await sync.syncNow();
+    toast(library.get(openId)?.dirty ? 'Saved on this device. It will sync when you’re back online.' : 'Saved to your library and synced.');
+  } else {
+    toast('Saved to your library on this device. Sign in to keep it on all your devices.');
   }
-  if (last) { open(last); sync?.schedule(500); }
-  if (bad) toast(bad === 1 ? 'That file doesn’t look like a saved pot design.' : `${bad} files didn’t look like saved pot designs.`);
+});
+document.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); $('saveBtn').click(); }
 });
 
 let toastTimer = null;

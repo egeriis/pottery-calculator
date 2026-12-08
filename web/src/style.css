@@ -115,7 +115,6 @@ tr.sep td { border-top: 1px solid var(--line); }
 }
 
 /* ---------- library, account, files ---------- */
-header .lib-btn { font-weight: 600; }
 #acctBtn[data-state="synced"]::before, #acctBtn[data-state="syncing"]::before,
 #acctBtn[data-state="offline"]::before, #acctBtn[data-state="error"]::before {
   content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
@@ -127,23 +126,37 @@ header .lib-btn { font-weight: 600; }
 
 .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.25); z-index: 20; }
 .scrim[hidden] { display: none; }
-.drawer {
-  position: fixed; top: 0; bottom: 0; left: 0; width: min(360px, 92vw); z-index: 21;
-  background: var(--panel); border-right: 1px solid var(--line); box-shadow: 0 0 30px rgba(0,0,0,.15);
-  transform: translateX(-105%); transition: transform .2s ease; display: flex; flex-direction: column;
+.btn.primary-soft { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.btn.primary-soft.saved { border-color: var(--line); color: var(--muted); font-weight: 500; }
+.libmodal {
+  position: fixed; inset: 24px; z-index: 21; max-width: 1100px; margin: 0 auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+  box-shadow: 0 10px 40px rgba(0,0,0,.18); display: flex; flex-direction: column; overflow: hidden;
 }
-.drawer.open { transform: none; }
-.drawer-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
-.drawer-head h2 { font-size: 15px; margin: 0; flex: 1; }
-.icon-btn { border: 0; background: transparent; color: var(--muted); font-size: 22px; line-height: 1; cursor: pointer; padding: 2px 6px; }
-#libList { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; }
-#libList li { padding: 10px 16px; border-bottom: 1px solid var(--line); }
-#libList li.on { background: var(--bg); box-shadow: inset 3px 0 0 var(--accent); }
-.lib-open { all: unset; cursor: pointer; font-weight: 600; display: block; width: 100%; overflow-wrap: anywhere; }
+.libmodal[hidden] { display: none; }
+.lib-head { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.lib-head h2 { font-size: 17px; margin: 0; }
+.lib-count { color: var(--muted); font-size: 13px; }
+.icon-btn { border: 0; background: transparent; color: var(--muted); font-size: 24px; line-height: 1; cursor: pointer; padding: 2px 6px; }
+.lib-grid {
+  list-style: none; margin: 0; padding: 18px; overflow: auto; flex: 1;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); grid-auto-rows: max-content; gap: 16px; align-content: start;
+}
+.lib-card {
+  border: 1px solid var(--line); border-radius: 12px; background: var(--bg); overflow: hidden;
+  display: flex; flex-direction: column;
+}
+.lib-card.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.lib-thumb { all: unset; cursor: pointer; display: block; height: 150px; padding: 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.lib-thumb svg { width: 100%; height: 100%; display: block; }
+.lib-thumb:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lib-body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 3px; }
+.lib-open { all: unset; cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
 .lib-open:focus-visible { outline: 2px solid var(--accent); }
-.lib-rename { width: 100%; font: inherit; font-weight: 600; color: var(--ink); background: var(--bg); border: 1px solid var(--accent); border-radius: 6px; padding: 3px 6px; }
-.lib-meta { font-size: 12px; color: var(--muted); margin: 2px 0 4px; font-variant-numeric: tabular-nums; }
-.lib-actions { display: flex; gap: 14px; }
+.lib-rename { width: 100%; font: inherit; font-weight: 600; color: var(--ink); background: var(--panel); border: 1px solid var(--accent); border-radius: 6px; padding: 3px 6px; }
+.lib-meta { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.lib-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; }
+.lib-badge { font-size: 11px; color: var(--accent); font-weight: 600; }
 .link { all: unset; cursor: pointer; font-size: 12px; color: var(--accent); }
 .link:hover { text-decoration: underline; }
 .link.danger { color: var(--warn); }
@@ -176,4 +189,7 @@ dialog#authDlg::backdrop { background: rgba(0,0,0,.3); }
 .toast[hidden] { display: none; }
 @media (max-width: 800px) {
   header h1 { display: none; }
+  .libmodal { inset: 0; border-radius: 0; border: 0; }
+  .lib-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; padding: 12px; }
+  .lib-thumb { height: 120px; }
 }

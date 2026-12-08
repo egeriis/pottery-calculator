@@ -10,12 +10,10 @@
 </head>
 <body>
 <header>
-  <button class="btn lib-btn" id="libBtn" aria-controls="library">Library</button>
   <h1>Pottery Planner</h1>
   <input class="name" id="name" aria-label="Design name" spellcheck="false">
-  <button class="btn" id="exportBtn" title="Download this design as a .pot.json file">Export</button>
-  <button class="btn" id="importBtn" title="Add .pot.json files to your library">Import</button>
-  <input type="file" id="fileInput" accept=".json,application/json" multiple hidden>
+  <button class="btn primary-soft" id="saveBtn" title="Save this design to your library">Save</button>
+  <button class="btn" id="libBtn" aria-controls="library">Library</button>
   <div class="spacer"></div>
   <div class="group">Volume
     <div class="seg" data-key="volUnit"><button data-v="ml">ml</button><button data-v="floz">fl oz</button></div>
@@ -95,14 +93,16 @@
 </main>
 
 <div class="scrim" id="scrim" hidden></div>
-<nav class="drawer" id="library" aria-label="Library" aria-hidden="true">
-  <div class="drawer-head">
+<section class="libmodal" id="library" aria-label="Library" aria-hidden="true" hidden>
+  <div class="lib-head">
     <h2>Library</h2>
+    <span class="lib-count" id="libCount"></span>
+    <span class="spacer"></span>
     <button class="btn" id="libNew">New design</button>
     <button class="icon-btn" id="libClose" aria-label="Close library">×</button>
   </div>
-  <ul id="libList"></ul>
-</nav>
+  <ul class="lib-grid" id="libList"></ul>
+</section>
 
 <dialog id="authDlg">
   <button class="icon-btn dlg-close" id="authClose" aria-label="Close">×</button>
