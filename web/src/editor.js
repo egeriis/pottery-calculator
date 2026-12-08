@@ -31,12 +31,12 @@ function savePrefs() {
 // Called after every edit; the library stores the design and schedules a sync.
 function persist() {
   attachTrim(state);
-  const { name, shrink, wall, floor, fill, density, trim, pts, trimPts } = state;
+  const { name, shrink, wall, floor, fill, density, trim, pts, trimPts, trimOff } = state;
   const d = { name, shrink, wall, floor, fill, density, trim, pts };
-  if (hasTrimOutline(state)) d.trimPts = trimPts;
+  if (trimPts?.length >= 2) { d.trimPts = trimPts; if (trimOff) d.trimOff = true; }
   onChange(clone(d));
 }
-const line = (which = selLine) => (which === 'trimPts' ? state.trimPts : state.pts) || [];
+const line = (which = selLine) => (which === 'trimPts' ? (hasTrimOutline(state) ? state.trimPts : []) : state.pts);
 const maxPoints = which => which === 'trimPts' ? MAX_TRIM_POINTS : MAX_WALL_POINTS + 2;
 function select(which, i) { selLine = which; selected = i; }
 const compute = (s = state) => computeDesign(s);
@@ -196,8 +196,11 @@ function removePoint(i, which = selLine) {
 }
 
 function toggleTrimOutline() {
-  if (hasTrimOutline(state)) { delete state.trimPts; select('pts', -1); }
-  else { state.trimPts = defaultTrimOutline(state); attachTrim(state); select('trimPts', 1); }
+  // Switching off keeps the outline, so switching on again brings back the one you drew.
+  if (hasTrimOutline(state)) { state.trimOff = true; select('pts', -1); return; }
+  delete state.trimOff;
+  if (!(state.trimPts?.length >= 2)) state.trimPts = defaultTrimOutline(state);
+  attachTrim(state); select('trimPts', 1);
 }
 
 // ---------- formatting ----------
@@ -397,7 +400,7 @@ function renderPanel(r) {
   preset.disabled = outlined; $('f-trim').disabled = outlined;
   $('trimNote').hidden = !outlined;
   $('trimNote').innerHTML = outlined
-    ? `<b>${wt(clay.trimmed)} trimmed away</b>, measured from the trim outline you drew, so the percentage is switched off. <button class="link" id="trimRemove">Remove the outline</button> to use a percentage again.`
+    ? `<b>${wt(clay.trimmed)} trimmed away</b>, measured from the trim outline you drew, so the percentage is switched off. <button class="link" id="trimRemove">Switch the outline off</button> to use a percentage again; it’s kept for when you switch it back on.`
     : '';
 
   const trimSel = selLine === 'trimPts' && hasTrimOutline(state);
@@ -408,7 +411,7 @@ function renderPanel(r) {
   $('addPt').disabled = lp.length >= maxPoints(trimSel ? 'trimPts' : 'pts');
   $('delPt').disabled = !(selected > 0 && selected < lp.length - 1);
   $('trimTool').classList.toggle('on', hasTrimOutline(state));
-  $('trimTool').title = hasTrimOutline(state) ? 'Remove the trim outline' : 'Draw a trim outline: the clay as thrown, before trimming';
+  $('trimTool').title = hasTrimOutline(state) ? 'Switch the trim outline off (it’s kept for next time)' : 'Draw a trim outline: the clay as thrown, before trimming';
   $('editToggle').textContent = editing ? 'Done editing' : 'Edit shape';
 
   const hasSel = editing && selected >= 0 && selected < lp.length;
@@ -550,7 +553,7 @@ $('delPt').addEventListener('click', () => { removePoint(selected); render(); pe
 $('trimTool').addEventListener('click', () => { toggleTrimOutline(); fit = null; render(); persist(); });
 $('trimNote').addEventListener('click', e => {
   if (e.target.id !== 'trimRemove') return;
-  delete state.trimPts; select('pts', -1); fit = null; render(); persist();
+  state.trimOff = true; select('pts', -1); fit = null; render(); persist();
 });
 $('editToggle').addEventListener('click', () => { editing = !editing; if (!editing) select('pts', -1); render(); });
 

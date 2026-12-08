@@ -238,7 +238,7 @@ private struct EditorContent: View {
               (Text("\(Format.weight(clay.trimmed, wUnit)) trimmed away").foregroundStyle(Color.clay).fontWeight(.semibold)
                 + Text(", measured from the trim outline you drew, so the percentage is switched off."))
                 .font(.footnote)
-              Button("Remove the trim outline") { ed.design.removeTrimOutline(); ed.select(.wall, -1); commit() }
+              Button("Switch the trim outline off") { ed.design.removeTrimOutline(); ed.select(.wall, -1); commit() }
                 .font(.footnote)
             }
             .padding(10).frame(maxWidth: .infinity, alignment: .leading)
@@ -289,7 +289,7 @@ private struct EditorContent: View {
         ed.design.setPointMode(i, .straight, line: line); commit()
       }
       Divider().frame(height: 26).padding(.horizontal, 3)
-      tool("square.bottomhalf.filled", hasTrim ? "Remove trim outline" : "Draw trim outline", on: hasTrim) {
+      tool("square.bottomhalf.filled", hasTrim ? "Switch trim outline off" : "Draw trim outline", on: hasTrim) {
         if hasTrim { ed.design.removeTrimOutline(); ed.select(.wall, -1) }
         else { ed.design.addTrimOutline(); ed.select(.trim, 1) }
         commit()

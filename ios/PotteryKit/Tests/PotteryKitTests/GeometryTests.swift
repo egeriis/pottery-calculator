@@ -89,8 +89,24 @@ final class GeometryTests: XCTestCase {
     let data = try JSONEncoder().encode(PotData(d))
     let back = try JSONDecoder().decode(PotData.self, from: data).design(named: "x")
     XCTAssertEqual(back.trimPts.count, d.trimPts.count)
+
+    // switching off keeps the outline, and switching on brings the same one back
+    let drawn = d.trimPts
     d.removeTrimOutline()
-    let plain = String(decoding: try JSONEncoder().encode(PotData(d)), as: UTF8.self)
+    XCTAssertFalse(d.hasTrimOutline)
+    XCTAssertEqual(Geometry.compute(d).trimVol, 0)
+    XCTAssertFalse(Geometry.rawClay(d, Geometry.compute(d)).fromOutline)
+    let off = try JSONDecoder().decode(PotData.self, from: try JSONEncoder().encode(PotData(d))).design(named: "x")
+    XCTAssertTrue(off.trimOff)
+    XCTAssertEqual(off.trimPts.count, drawn.count)
+    d.addTrimOutline()
+    XCTAssertTrue(d.hasTrimOutline)
+    XCTAssertEqual(d.trimPts.count, drawn.count)
+    for (a, b) in zip(d.trimPts, drawn) {
+      XCTAssertEqual(a.x, b.x, accuracy: 1e-9); XCTAssertEqual(a.y, b.y, accuracy: 1e-9)
+    }
+
+    let plain = String(decoding: try JSONEncoder().encode(PotData(Design.default)), as: UTF8.self)
     XCTAssertFalse(plain.contains("trimPts"))
   }
 }

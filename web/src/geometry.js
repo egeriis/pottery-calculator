@@ -37,8 +37,9 @@ function cleanAnchors(list, max) {
 }
 
 // Accepts a .pot.json object (or anything shaped like a design) and returns a clean
-// design { name, shrink, wall, floor, fill, density, trim, pts[, trimPts] }, or null.
-// trimPts, the optional trim outline, is left out when there isn't one.
+// design { name, shrink, wall, floor, fill, density, trim, pts[, trimPts, trimOff] }, or null.
+// trimPts, the optional trim outline, is left out when there isn't one. trimOff: true keeps
+// a drawn outline while it's switched off, so switching it back on brings it back.
 export function sanitize(o) {
   if (!o || !Array.isArray(o.pts) || o.pts.length < 2) return null;
   const s = { ...clone(DEFAULT_DESIGN), ...o };
@@ -49,6 +50,7 @@ export function sanitize(o) {
   for (const k of DESIGN_KEYS) out[k] = s[k];
   const trimPts = Array.isArray(o.trimPts) && o.trimPts.length >= 2 ? cleanAnchors(o.trimPts, MAX_TRIM_POINTS) : null;
   if (trimPts) out.trimPts = trimPts;
+  if (trimPts && o.trimOff === true) out.trimOff = true;
   return out;
 }
 
@@ -57,7 +59,10 @@ export function sanitize(o) {
 export function toPotFile(design) {
   const { name, shrink, wall, floor, fill, density, trim, pts, trimPts } = design;
   const f = { app: 'pottery-planner', version: 2, units: 'fired cm', name, shrink, wall, floor, fill, density, trim, pts };
-  if (hasTrimOutline(design)) f.trimPts = trimPts;
+  if (Array.isArray(trimPts) && trimPts.length >= 2) {
+    f.trimPts = trimPts;
+    if (design.trimOff) f.trimOff = true;
+  }
   return f;
 }
 
@@ -209,7 +214,8 @@ export const loopVolume = loop => Math.abs(signedLoopVolume(loop));
 // trimming. It starts on the base line, outside the base corner, and ends on the outer
 // wall. The clay between it and the finished wall is what gets trimmed away.
 
-export const hasTrimOutline = s => Array.isArray(s.trimPts) && s.trimPts.length >= 2;
+// True when there is a trim outline and it's switched on.
+export const hasTrimOutline = s => Array.isArray(s.trimPts) && s.trimPts.length >= 2 && !s.trimOff;
 
 // The point on a sampled profile nearest to p: { x, y, i } where the point lies on
 // the stretch from sample i to i + 1.

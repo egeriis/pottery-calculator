@@ -69,6 +69,14 @@ test('trim outline replaces the trimming percentage', async () => {
   assert.ok(q.d < 1e-9);
   assert.equal(g.sanitize(g.toPotFile(g.clone(g.DEFAULT_DESIGN))).trimPts, undefined);
 
+  // switched off: kept in the file, but the percentage counts again
+  const off = g.sanitize(JSON.parse(JSON.stringify(g.toPotFile({ ...d, trimOff: true }))));
+  assert.equal(off.trimOff, true);
+  assert.deepEqual(off.trimPts, d.trimPts);
+  assert.equal(g.hasTrimOutline(off), false);
+  assert.equal(g.compute(off).trimVol, 0);
+  assert.equal(g.rawClay(off).fromOutline, false);
+
   // an outline drawn inside the pot trims nothing
   d.trimPts = g.withAutoHandles([{ x: 3.9, y: 0 }, { x: 3.0, y: 1 }, { x: 4.4, y: 3 }]);
   d.trimPts[0].x = 3.8;

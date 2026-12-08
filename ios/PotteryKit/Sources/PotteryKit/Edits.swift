@@ -65,7 +65,8 @@ extension Design {
   public enum Line: Sendable, Equatable { case wall, trim }
 
   static func path(_ line: Line) -> WritableKeyPath<Design, [Anchor]> { line == .wall ? \Design.pts : \Design.trimPts }
-  public func anchors(_ line: Line) -> [Anchor] { self[keyPath: Design.path(line)] }
+  /// The anchors of an outline; none for the trim outline while it's switched off.
+  public func anchors(_ line: Line) -> [Anchor] { line == .trim && !hasTrimOutline ? [] : self[keyPath: Design.path(line)] }
   public static func maxAnchors(_ line: Line) -> Int { line == .wall ? maxWallPoints + 2 : maxTrimPoints }
 
   public mutating func movePoint(_ i: Int, x: Double, y: Double) {
@@ -100,12 +101,15 @@ extension Design {
     trimPts[n - 1].x = q.x; trimPts[n - 1].y = q.y
   }
 
+  /// Switches the trim outline on: the one drawn before, or a starting one.
   public mutating func addTrimOutline() {
-    trimPts = Geometry.defaultTrimOutline(self)
+    trimOff = false
+    if !hasDrawnTrimOutline { trimPts = Geometry.defaultTrimOutline(self) }
     attachTrim()
   }
 
-  public mutating func removeTrimOutline() { trimPts = [] }
+  /// Switches the trim outline off, keeping it for when it's switched on again.
+  public mutating func removeTrimOutline() { trimOff = true }
 
   public enum Side: Sendable { case hin, hout }
 

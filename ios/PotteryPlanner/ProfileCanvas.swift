@@ -36,7 +36,7 @@ struct ProfileCanvas: View {
 
   static func fit(_ d: Design, _ r: Results, kT: Double, size: CGSize, editing: Bool = false) -> Fit {
     var R = r.maxR, Ht = r.H
-    for p in d.pts + d.trimPts {
+    for p in d.pts + d.anchors(.trim) {
       for h in [p.hin, p.hout] { R = max(R, p.x, p.x + h.dx); Ht = max(Ht, p.y + h.dy) }
     }
     R *= kT; Ht *= kT

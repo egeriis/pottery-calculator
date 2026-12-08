@@ -38,17 +38,23 @@ public struct Design: Equatable, Hashable, Sendable {
   /// The optional trim outline: the clay as thrown, before trimming. Empty when there is none.
   /// It starts on the base line outside the base corner and ends on the outer wall.
   public var trimPts: [Anchor]
+  /// A drawn trim outline that's switched off: kept, so switching it on again brings it back.
+  public var trimOff: Bool
 
-  public init(name: String, shrink: Double, wall: Double, floor: Double, fill: Double, density: Double, trim: Double, pts: [Anchor], trimPts: [Anchor] = []) {
+  public init(name: String, shrink: Double, wall: Double, floor: Double, fill: Double, density: Double, trim: Double, pts: [Anchor], trimPts: [Anchor] = [], trimOff: Bool = false) {
     self.name = name; self.shrink = shrink; self.wall = wall; self.floor = floor
     self.fill = fill; self.density = density; self.trim = trim; self.pts = pts; self.trimPts = trimPts
+    self.trimOff = trimOff
   }
 
   public static let defaultName = "Untitled pot"
   public static let maxWallPoints = 5
   public static let maxTrimPoints = 5
 
-  public var hasTrimOutline: Bool { trimPts.count >= 2 }
+  /// True when there is a trim outline and it's switched on.
+  public var hasTrimOutline: Bool { trimPts.count >= 2 && !trimOff }
+  /// True when an outline has been drawn, on or off.
+  public var hasDrawnTrimOutline: Bool { trimPts.count >= 2 }
 
   public static let `default` = Design(
     name: defaultName, shrink: 12, wall: 0.55, floor: 0.7, fill: 1.0, density: 1.9, trim: 10,
@@ -100,13 +106,14 @@ extension Design {
     guard let pts = anchors(rawPts, max: maxWallPoints + 2) else { return nil }
     var trimPts: [Anchor] = []
     if let rawTrim = o["trimPts"] as? [Any], rawTrim.count >= 2 { trimPts = anchors(rawTrim, max: maxTrimPoints) ?? [] }
+    let off = (o["trimOff"] as? Bool) ?? ((num(o["trimOff"]) ?? 0) == 1)
     let d = Design.default
     let name = (o["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? defaultName
     return Design(
       name: name,
       shrink: num(o["shrink"]) ?? d.shrink, wall: num(o["wall"]) ?? d.wall, floor: num(o["floor"]) ?? d.floor,
       fill: num(o["fill"]) ?? d.fill, density: num(o["density"]) ?? d.density, trim: num(o["trim"]) ?? d.trim,
-      pts: pts, trimPts: trimPts
+      pts: pts, trimPts: trimPts, trimOff: !trimPts.isEmpty && off
     )
   }
 
@@ -131,11 +138,14 @@ public struct PotData: Codable, Equatable, Hashable, Sendable {
   public var pts: [Anchor]
   /// Left out of the JSON when the design has no trim outline.
   public var trimPts: [Anchor]?
+  /// true while a drawn outline is switched off; left out otherwise.
+  public var trimOff: Bool?
 
   public init(_ d: Design) {
     shrink = d.shrink; wall = d.wall; floor = d.floor; fill = d.fill
     density = d.density; trim = d.trim; pts = d.pts
-    trimPts = d.hasTrimOutline ? d.trimPts : nil
+    trimPts = d.hasDrawnTrimOutline ? d.trimPts : nil
+    trimOff = d.hasDrawnTrimOutline && d.trimOff ? true : nil
   }
 
   // Decode leniently, through sanitize, so odd values from any client can't break the app.
@@ -151,7 +161,7 @@ public struct PotData: Codable, Equatable, Hashable, Sendable {
 
   public func design(named name: String) -> Design {
     Design(name: name.isEmpty ? Design.defaultName : name, shrink: shrink, wall: wall, floor: floor,
-           fill: fill, density: density, trim: trim, pts: pts, trimPts: trimPts ?? [])
+           fill: fill, density: density, trim: trim, pts: pts, trimPts: trimPts ?? [], trimOff: trimOff ?? false)
   }
 }
 
@@ -164,11 +174,13 @@ public struct PotFile: Encodable {
   public var shrink, wall, floor, fill, density, trim: Double
   public var pts: [Anchor]
   public var trimPts: [Anchor]?
+  public var trimOff: Bool?
 
   public init(_ d: Design) {
     name = d.name; shrink = d.shrink; wall = d.wall; floor = d.floor
     fill = d.fill; density = d.density; trim = d.trim; pts = d.pts
-    trimPts = d.hasTrimOutline ? d.trimPts : nil
+    trimPts = d.hasDrawnTrimOutline ? d.trimPts : nil
+    trimOff = d.hasDrawnTrimOutline && d.trimOff ? true : nil
   }
 
   public func json() throws -> Data {
