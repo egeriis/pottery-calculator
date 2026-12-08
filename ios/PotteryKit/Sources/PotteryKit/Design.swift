@@ -35,14 +35,20 @@ public struct Design: Equatable, Hashable, Sendable {
   public var density: Double
   public var trim: Double
   public var pts: [Anchor]
+  /// The optional trim outline: the clay as thrown, before trimming. Empty when there is none.
+  /// It starts on the base line outside the base corner and ends on the outer wall.
+  public var trimPts: [Anchor]
 
-  public init(name: String, shrink: Double, wall: Double, floor: Double, fill: Double, density: Double, trim: Double, pts: [Anchor]) {
+  public init(name: String, shrink: Double, wall: Double, floor: Double, fill: Double, density: Double, trim: Double, pts: [Anchor], trimPts: [Anchor] = []) {
     self.name = name; self.shrink = shrink; self.wall = wall; self.floor = floor
-    self.fill = fill; self.density = density; self.trim = trim; self.pts = pts
+    self.fill = fill; self.density = density; self.trim = trim; self.pts = pts; self.trimPts = trimPts
   }
 
   public static let defaultName = "Untitled pot"
   public static let maxWallPoints = 5
+  public static let maxTrimPoints = 5
+
+  public var hasTrimOutline: Bool { trimPts.count >= 2 }
 
   public static let `default` = Design(
     name: defaultName, shrink: 12, wall: 0.55, floor: 0.7, fill: 1.0, density: 1.9, trim: 10,
@@ -75,25 +81,32 @@ extension Design {
       guard let h = v as? [String: Any], let dx = num(h["dx"]), let dy = num(h["dy"]) else { return nil }
       return Handle(dx: dx, dy: dy)
     }
-    let ptsDicts = rawPts.map { $0 as? [String: Any] ?? [:] }
-    let hadHandles = ptsDicts.allSatisfy { handle($0["hin"]) != nil && handle($0["hout"]) != nil }
-    var pts: [Anchor] = []
-    for p in ptsDicts.prefix(maxWallPoints + 2) {
-      guard let x = num(p["x"]), let y = num(p["y"]) else { return nil }
-      pts.append(Anchor(
-        x: x, y: y, type: (p["type"] as? String) == "sharp" ? .sharp : .smooth,
-        hin: handle(p["hin"]) ?? .zero, hout: handle(p["hout"]) ?? .zero
-      ))
+    // anchors from a file; handles added to files from before handles existed
+    func anchors(_ raw: [Any], max: Int) -> [Anchor]? {
+      let dicts = raw.map { $0 as? [String: Any] ?? [:] }
+      let hadHandles = dicts.allSatisfy { handle($0["hin"]) != nil && handle($0["hout"]) != nil }
+      var pts: [Anchor] = []
+      for p in dicts.prefix(max) {
+        guard let x = num(p["x"]), let y = num(p["y"]) else { return nil }
+        pts.append(Anchor(
+          x: x, y: y, type: (p["type"] as? String) == "sharp" ? .sharp : .smooth,
+          hin: handle(p["hin"]) ?? .zero, hout: handle(p["hout"]) ?? .zero
+        ))
+      }
+      if !hadHandles { pts = Geometry.withAutoHandles(pts.map { ($0.x, $0.y) }) }
+      pts[0].y = 0
+      return pts
     }
-    if !hadHandles { pts = Geometry.withAutoHandles(pts.map { ($0.x, $0.y) }) } // files from before handles existed
-    pts[0].y = 0
+    guard let pts = anchors(rawPts, max: maxWallPoints + 2) else { return nil }
+    var trimPts: [Anchor] = []
+    if let rawTrim = o["trimPts"] as? [Any], rawTrim.count >= 2 { trimPts = anchors(rawTrim, max: maxTrimPoints) ?? [] }
     let d = Design.default
     let name = (o["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? defaultName
     return Design(
       name: name,
       shrink: num(o["shrink"]) ?? d.shrink, wall: num(o["wall"]) ?? d.wall, floor: num(o["floor"]) ?? d.floor,
       fill: num(o["fill"]) ?? d.fill, density: num(o["density"]) ?? d.density, trim: num(o["trim"]) ?? d.trim,
-      pts: pts
+      pts: pts, trimPts: trimPts
     )
   }
 
@@ -116,10 +129,13 @@ public struct PotData: Codable, Equatable, Hashable, Sendable {
   public var density: Double
   public var trim: Double
   public var pts: [Anchor]
+  /// Left out of the JSON when the design has no trim outline.
+  public var trimPts: [Anchor]?
 
   public init(_ d: Design) {
     shrink = d.shrink; wall = d.wall; floor = d.floor; fill = d.fill
     density = d.density; trim = d.trim; pts = d.pts
+    trimPts = d.hasTrimOutline ? d.trimPts : nil
   }
 
   // Decode leniently, through sanitize, so odd values from any client can't break the app.
@@ -135,7 +151,7 @@ public struct PotData: Codable, Equatable, Hashable, Sendable {
 
   public func design(named name: String) -> Design {
     Design(name: name.isEmpty ? Design.defaultName : name, shrink: shrink, wall: wall, floor: floor,
-           fill: fill, density: density, trim: trim, pts: pts)
+           fill: fill, density: density, trim: trim, pts: pts, trimPts: trimPts ?? [])
   }
 }
 
@@ -147,10 +163,12 @@ public struct PotFile: Encodable {
   public var name: String
   public var shrink, wall, floor, fill, density, trim: Double
   public var pts: [Anchor]
+  public var trimPts: [Anchor]?
 
   public init(_ d: Design) {
     name = d.name; shrink = d.shrink; wall = d.wall; floor = d.floor
     fill = d.fill; density = d.density; trim = d.trim; pts = d.pts
+    trimPts = d.hasTrimOutline ? d.trimPts : nil
   }
 
   public func json() throws -> Data {

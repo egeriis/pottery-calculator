@@ -23,6 +23,9 @@ public struct Results: Sendable {
   public var closed = false
   public var fillLineR = 0.0
   public var warnings: [String] = []
+  /// The trimmed-away region as a closed loop (empty without a trim outline), and its fired volume.
+  public var trimLoop: [P] = []
+  public var trimVol = 0.0
 }
 
 /// A line-for-line port of web/src/geometry.js. Keep the two in step: the tests compare this
@@ -177,13 +180,56 @@ public enum Geometry {
   }
 
   // Volume of revolution about the vertical axis for a closed profile loop: ∮ πx² dy.
-  public static func loopVolume(_ loop: [P]) -> Double {
+  // Signed: positive when the loop runs up its outer side and down its inner side.
+  public static func signedLoopVolume(_ loop: [P]) -> Double {
     var v = 0.0
     for i in 0..<loop.count {
       let a = loop[i], b = loop[(i + 1) % loop.count]
       v += (b.y - a.y) * (a.x * a.x + a.x * b.x + b.x * b.x)
     }
-    return abs(v) * Double.pi / 3
+    return v * Double.pi / 3
+  }
+  public static func loopVolume(_ loop: [P]) -> Double { abs(signedLoopVolume(loop)) }
+
+  // MARK: Trim outline
+  // An optional second outline around the lower pot: the clay as thrown, before trimming.
+  // The clay between it and the finished wall is what gets trimmed away.
+
+  /// The point on a sampled profile nearest to p, lying on the stretch from sample i to i + 1.
+  public static func nearestOnProfile(_ outer: [P], _ p: P) -> (x: Double, y: Double, i: Int, d: Double) {
+    var best = (x: outer[0].x, y: outer[0].y, i: 0, d: Double.infinity)
+    for i in 0..<(outer.count - 1) {
+      let a = outer[i], b = outer[i + 1], dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy
+      let t = L2 > 0 ? max(0, min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2)) : 0
+      let x = a.x + dx * t, y = a.y + dy * t, d = hypot(p.x - x, p.y - y)
+      if d < best.d { best = (x, y, i, d) }
+    }
+    return best
+  }
+
+  /// Up the trim outline, onto the wall where it ends, down the wall to the base corner,
+  /// and back along the base line.
+  public static func trimLoop(_ s: Design, _ outer: [P]) -> [P] {
+    guard s.hasTrimOutline else { return [] }
+    let t = sampleOuter(s.trimPts, per: 24)
+    let j = nearestOnProfile(outer, t[t.count - 1])
+    return t + [P(x: j.x, y: j.y)] + outer[0...j.i].reversed().map { P(x: $0.x, y: $0.y, corner: $0.corner) }
+  }
+
+  /// A starting trim outline: a wider, thicker foot that rises to meet the wall a third of the way up.
+  public static func defaultTrimOutline(_ s: Design) -> [Anchor] {
+    let outer = sampleOuter(s.pts)
+    var H = 0.0
+    for p in outer { H = max(H, p.y) }
+    let join = outer.first(where: { $0.y >= H * 0.3 }) ?? outer[outer.count - 1]
+    let base = s.pts[0]
+    let sx = max(base.x + 0.8, base.x + (join.x - base.x) * 0.6)
+    return withAutoHandles([(sx, 0), (max(sx, join.x) + 0.3, join.y * 0.5), (join.x, join.y)])
+  }
+
+  static func addTrim(_ s: Design, _ res: inout Results) {
+    res.trimLoop = trimLoop(s, res.outer)
+    res.trimVol = res.trimLoop.isEmpty ? 0 : max(0, signedLoopVolume(res.trimLoop))
   }
 
   // The profile can go anywhere: the rim may sit below the shoulder or reach the axis to close
@@ -204,6 +250,7 @@ public enum Geometry {
       res.warnings.append("The floor is thicker than the pot is tall.")
       res.ok = false
       res.clay = loopVolume([P(x: 0, y: 0)] + outer + [P(x: 0, y: outer[outer.count - 1].y)])
+      addTrim(s, &res)
       return res
     }
     res.ok = true
@@ -223,6 +270,7 @@ public enum Geometry {
     for p in res.cavFill where abs(p.y - res.fillLevel) < 1e-9 { res.fillLineR = max(res.fillLineR, p.x) }
     res.clayChain = outer + inner.reversed()
     res.clay = loopVolume([P(x: 0, y: 0)] + res.clayChain + [P(x: 0, y: s.floor)])
+    addTrim(s, &res)
 
     res.inRimR = end.x
     res.inFloorR = inner[0].x
@@ -254,10 +302,14 @@ public enum Geometry {
     return m
   }
 
-  /// Raw clay in grams: in the pot, and with the trimming allowance; and the wet clay volume in cm³.
-  public static func rawClay(_ s: Design, _ r: Results) -> (inPot: Double, total: Double, wetVolume: Double) {
+  /// Raw clay in grams: in the pot, trimmed away, and the total; and the wet clay volume in cm³.
+  /// With a trim outline the trimmings are the clay it encloses and the percentage is ignored;
+  /// without one, the trimming allowance percentage is added instead.
+  public static func rawClay(_ s: Design, _ r: Results) -> (inPot: Double, trimmed: Double, total: Double, fromOutline: Bool, wetVolume: Double) {
     let k3 = pow(shrinkFactor(s), 3)
     let wet = r.clay * k3 * s.density
-    return (wet, wet * (1 + s.trim / 100), r.clay * k3)
+    let fromOutline = s.hasTrimOutline
+    let trimmed = fromOutline ? r.trimVol * k3 * s.density : wet * s.trim / 100
+    return (wet, trimmed, wet + trimmed, fromOutline, r.clay * k3)
   }
 }

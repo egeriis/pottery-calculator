@@ -20,15 +20,19 @@ enum Screenshots {
     let closed = pot("Closed form", [(3, 0), (6, 5), (5, 11), (0, 12)])
     let curl = pot("Rim below the shoulder", [(3.5, 0), (6, 6), (4.5, 10.5), (3, 8.5)])
     let bowl = pot("Bowl", [(3, 0), (7, 2.5), (9.5, 6), (10, 7.5)])
-    // the first one created is shown by the editor scenes
+    var bigBowl = pot("Big bowl", [(3.5, 0), (8, 2.8), (11, 7), (11.8, 9)])
+    bigBowl.wall = 0.6; bigBowl.floor = 0.8; bigBowl.trim = 60
+    bigBowl.addTrimOutline()
+    // the last one created is shown by the editor scenes
     let first: Design = switch scene {
     case "closed": closed
+    case "trim": bigBowl
     default: curl
     }
     for d in [bowl, first == closed ? curl : closed, first] { _ = library.create(d) }
   }
 
   /// The design an editor scene opens, or nil for library scenes.
-  static var opensEditor: Bool { scene == "closed" || scene == "curl" || scene == "tools" }
+  static var opensEditor: Bool { scene == "closed" || scene == "curl" || scene == "tools" || scene == "trim" }
   static var deleteDialog: Bool { scene == "delete" }
 }

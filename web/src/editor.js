@@ -2,8 +2,9 @@
 // Adapted from the original single-file Pottery Planner. The editor works on `state`,
 // which is the open design (fired cm) plus this device's display preferences.
 import {
-  MAX_WALL_POINTS, ML_PER_FLOZ, G_PER_LB, DEFAULT_DESIGN, clone, sanitize, compute as computeDesign,
-  hlen, autoHandle, segCtrl, bez, sampleOuter, maxRadius, scaleX,
+  MAX_WALL_POINTS, MAX_TRIM_POINTS, ML_PER_FLOZ, G_PER_LB, DEFAULT_DESIGN, clone, sanitize, compute as computeDesign,
+  hlen, autoHandle, segCtrl, bez, sampleOuter, maxRadius, scaleX, rawClay,
+  hasTrimOutline, attachTrim, defaultTrimOutline, nearestOnProfile,
 } from './geometry.js';
 
 const PREFS_KEY = 'pottery-prefs-v1';
@@ -11,7 +12,8 @@ const PREF_DEFAULTS = { view: 'fired', volUnit: 'ml', wUnit: 'g' };
 
 export function createEditor({ onChange }) {
 let state = { ...clone(DEFAULT_DESIGN), ...loadPrefs() };
-let dragging = null, selected = -1, fit = null;
+// selected is an index into state[selLine]: 'pts' (the wall) or 'trimPts' (the trim outline)
+let dragging = null, selected = -1, selLine = 'pts', fit = null;
 let editing = !isMobile();
 
 const $ = id => document.getElementById(id);
@@ -28,9 +30,15 @@ function savePrefs() {
 }
 // Called after every edit; the library stores the design and schedules a sync.
 function persist() {
-  const { name, shrink, wall, floor, fill, density, trim, pts } = state;
-  onChange(clone({ name, shrink, wall, floor, fill, density, trim, pts }));
+  attachTrim(state);
+  const { name, shrink, wall, floor, fill, density, trim, pts, trimPts } = state;
+  const d = { name, shrink, wall, floor, fill, density, trim, pts };
+  if (hasTrimOutline(state)) d.trimPts = trimPts;
+  onChange(clone(d));
 }
+const line = (which = selLine) => (which === 'trimPts' ? state.trimPts : state.pts) || [];
+const maxPoints = which => which === 'trimPts' ? MAX_TRIM_POINTS : MAX_WALL_POINTS + 2;
+function select(which, i) { selLine = which; selected = i; }
 const compute = (s = state) => computeDesign(s);
 
 // ---------- shape edits (fired cm) ----------
@@ -77,41 +85,48 @@ function setInside(kind, target) {
   }
 }
 
-function movePoint(i, x, y) {
-  const pts = state.pts, n = pts.length, p = pts[i];
+function movePoint(which, i, x, y) {
+  const pts = line(which), p = pts[i];
+  if (which === 'trimPts') {
+    // The trim outline starts on the base line outside the base corner and ends on the wall.
+    if (i === 0) { p.x = Math.max(state.pts[0].x, x); p.y = 0; }
+    else if (i === pts.length - 1) { const q = nearestOnProfile(sampleOuter(state.pts), { x, y }); p.x = q.x; p.y = q.y; }
+    else { p.x = Math.max(0, x); p.y = Math.max(0, y); }
+    return;
+  }
   // Points go anywhere above the base line; the rim may reach the axis to close the form.
   // Only the base corner stays on the ground and away from the axis.
   if (i === 0) { p.x = Math.max(0.3, x); p.y = 0; }
   else { p.x = Math.max(0, x); p.y = Math.max(0, y); }
 }
 
-function moveHandle(i, side, x, y, breakSmooth) {
-  const p = state.pts[i];
+function moveHandle(which, i, side, x, y, breakSmooth) {
+  const pts = line(which), p = pts[i];
   p[side] = { dx: x - p.x, dy: y - p.y };
   if (breakSmooth) { p.type = 'sharp'; return; }
   const other = side === 'hout' ? 'hin' : 'hout';
-  const isEnd = i === 0 || i === state.pts.length - 1;
+  const isEnd = i === 0 || i === pts.length - 1;
   if (p.type === 'smooth' && !isEnd) {
     const L = hlen(p[side]) || 1, Lo = hlen(p[other]) || L;
     p[other] = { dx: -p[side].dx / L * Lo, dy: -p[side].dy / L * Lo };
   }
 }
 
-function pointMode(i) {
-  const p = state.pts[i];
+function pointMode(i, which = selLine) {
+  const p = line(which)[i];
   return hlen(p.hin) < 1e-6 && hlen(p.hout) < 1e-6 ? 'straight' : p.type;
 }
-function setPointMode(i, mode) {
-  const p = state.pts[i];
+function setPointMode(i, mode, which = selLine) {
+  const pts = line(which), p = pts[i];
   if (!p) return;
-  const isEnd = i === 0 || i === state.pts.length - 1;
+  const isEnd = i === 0 || i === pts.length - 1;
   if (mode === 'straight') { p.type = 'sharp'; p.hin = { dx: 0, dy: 0 }; p.hout = { dx: 0, dy: 0 }; return; }
-  if (pointMode(i) === 'straight') autoHandle(state.pts, i);
+  if (pointMode(i, which) === 'straight') autoHandle(pts, i);
   p.type = isEnd ? 'smooth' : mode;
   if (mode === 'smooth' && !isEnd) {
     // line the handles up along their average direction, keeping each one's length
     const li = hlen(p.hin), lo = hlen(p.hout);
-    if (li < 1e-6 || lo < 1e-6) { autoHandle(state.pts, i); return; }
+    if (li < 1e-6 || lo < 1e-6) { autoHandle(pts, i); return; }
     let dx = p.hout.dx / lo - p.hin.dx / li, dy = p.hout.dy / lo - p.hin.dy / li;
     const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
     p.hout = { dx: dx * lo, dy: dy * lo }; p.hin = { dx: -dx * li, dy: -dy * li };
@@ -119,8 +134,8 @@ function setPointMode(i, mode) {
 }
 
 // Split segment i at t without changing the curve's shape (de Casteljau).
-function splitSegment(i, t) {
-  const pts = state.pts, c = segCtrl(pts, i);
+function splitSegment(i, t, which = 'pts') {
+  const pts = line(which), c = segCtrl(pts, i);
   const L = (a, b) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
   const p01 = L(c[0], c[1]), p12 = L(c[1], c[2]), p23 = L(c[2], c[3]);
   const p012 = L(p01, p12), p123 = L(p12, p23), m = L(p012, p123);
@@ -128,15 +143,13 @@ function splitSegment(i, t) {
   a.hout = { dx: p01.x - a.x, dy: p01.y - a.y };
   b.hin = { dx: p23.x - b.x, dy: p23.y - b.y };
   pts.splice(i + 1, 0, {
-    x: Math.max(0.3, m.x), y: m.y, type: 'smooth',
+    x: Math.max(which === 'pts' ? 0.3 : 0, m.x), y: m.y, type: 'smooth',
     hin: { dx: p012.x - m.x, dy: p012.y - m.y }, hout: { dx: p123.x - m.x, dy: p123.y - m.y },
   });
-  selected = i + 1;
+  select(which, i + 1);
 }
 
-function addPointAt(x, y, tol) {
-  const pts = state.pts;
-  if (pts.length - 2 >= MAX_WALL_POINTS) return false;
+function nearestOnCurve(pts, x, y) {
   let best = { d: Infinity };
   for (let i = 0; i < pts.length - 1; i++) {
     const c = segCtrl(pts, i);
@@ -145,6 +158,18 @@ function addPointAt(x, y, tol) {
       if (d < best.d) best = { d, i, t: j / 100 };
     }
   }
+  return best;
+}
+
+function addPointAt(x, y, tol) {
+  const pts = state.pts;
+  // on the trim outline, if that's where you clicked
+  if (hasTrimOutline(state) && state.trimPts.length < MAX_TRIM_POINTS) {
+    const bt = nearestOnCurve(state.trimPts, x, y);
+    if (bt.d <= tol && bt.d <= nearestOnCurve(pts, x, y).d) { splitSegment(bt.i, bt.t, 'trimPts'); return true; }
+  }
+  if (pts.length - 2 >= MAX_WALL_POINTS) return false;
+  const best = nearestOnCurve(pts, x, y);
   if (best.d <= tol) { splitSegment(best.i, best.t); return true; }
 
   // away from the wall: add it to the nearest stretch of wall, where you clicked
@@ -156,17 +181,23 @@ function addPointAt(x, y, tol) {
   return true;
 }
 
-function addPointInBiggestGap() {
-  const pts = state.pts;
-  if (pts.length - 2 >= MAX_WALL_POINTS) return;
+function addPointInBiggestGap(which = selLine) {
+  const pts = line(which);
+  if (pts.length >= maxPoints(which)) return;
   let best = 0, gap = -1;
   for (let i = 0; i < pts.length - 1; i++) { const g = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y); if (g > gap) { gap = g; best = i; } }
-  splitSegment(best, 0.5);
+  splitSegment(best, 0.5, which);
 }
 
-function removePoint(i) {
-  if (i <= 0 || i >= state.pts.length - 1) return;
-  state.pts.splice(i, 1); selected = -1;
+function removePoint(i, which = selLine) {
+  const pts = line(which);
+  if (i <= 0 || i >= pts.length - 1) return;
+  pts.splice(i, 1); select('pts', -1);
+}
+
+function toggleTrimOutline() {
+  if (hasTrimOutline(state)) { delete state.trimPts; select('pts', -1); }
+  else { state.trimPts = defaultTrimOutline(state); attachTrim(state); select('trimPts', 1); }
 }
 
 // ---------- formatting ----------
@@ -186,6 +217,7 @@ function el(tag, attrs = {}, text) {
 }
 
 function render() {
+  attachTrim(state);
   const r = compute();
   const kp = kPrimary(), kg = kGhost(), kT = shrinkK();
   const w = svg.clientWidth, h = svg.clientHeight;
@@ -194,7 +226,7 @@ function render() {
 
   if (!dragging || !fit) {
     let R = r.maxR, Ht = r.H;
-    for (const p of pts) for (const hd of [p.hin, p.hout]) { R = Math.max(R, p.x, p.x + hd.dx); Ht = Math.max(Ht, p.y + hd.dy); }
+    for (const p of [...pts, ...line('trimPts')]) for (const hd of [p.hin, p.hout]) { R = Math.max(R, p.x, p.x + hd.dx); Ht = Math.max(Ht, p.y + hd.dy); }
     R *= kT; Ht *= kT;
     const padX = 84, padT = 44, padB = 44;
     const s = Math.min((w - 2 * padX) / (2 * R), (h - padT - padB) / Ht);
@@ -205,6 +237,10 @@ function render() {
 
   svg.textContent = '';
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  // angled lines for the clay that's trimmed away
+  const defs = el('defs'), pat = el('pattern', { id: 'trimHatch', width: 7, height: 7, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' });
+  pat.append(el('line', { x1: 0, y1: 0, x2: 0, y2: 7, stroke: 'var(--clay)', 'stroke-width': 1.3 }));
+  defs.append(pat); svg.append(defs);
   svg.classList.toggle('locked', !editing);
 
   // grid, 1 cm in the displayed scale
@@ -231,6 +267,20 @@ function render() {
   if (r.ok) svg.append(el('path', { d: mirrored(r.clayChain, kp), fill: 'var(--clay-fill)', stroke: 'var(--clay)', 'stroke-width': 1.6, 'stroke-linejoin': 'round' }));
   else svg.append(el('path', { d: mirrored(r.outer, kp), fill: 'var(--clay-fill)', stroke: 'var(--warn)', 'stroke-width': 1.6 }));
 
+  // trim outline: the clay as thrown, before trimming, hatched where it's trimmed away
+  if (r.trimLoop) {
+    const loop = (k, sgn) => 'M' + r.trimLoop.map(p => `${X(sgn * p.x * k).toFixed(2)},${Y(p.y * k).toFixed(2)}`).join('L') + 'Z';
+    const tp = sampleOuter(state.trimPts, 24);
+    const tline = sgn => 'M' + tp.map(p => `${X(sgn * p.x * kp).toFixed(2)},${Y(p.y * kp).toFixed(2)}`).join('L');
+    for (const sgn of [1, -1]) {
+      svg.append(el('path', { d: loop(kp, sgn), fill: 'var(--clay-fill)', opacity: .35 }));
+      svg.append(el('path', { d: loop(kp, sgn), fill: 'url(#trimHatch)', opacity: .8 }));
+      svg.append(el('path', { d: tline(sgn), fill: 'none', stroke: 'var(--clay)', 'stroke-width': 1.4, 'stroke-dasharray': '4 3' }));
+    }
+    const wide = tp.reduce((m, p) => (p.x > m.x ? p : m), tp[0]);
+    svg.append(label(X(wide.x * kp) + 10, Y(wide.y * kp) + 4, 'trimmed away', 'start', 'var(--clay)'));
+  }
+
   // ghost outline: left wall down, across the base, right wall up
   const gd = 'M' + r.outer.slice().reverse().map(p => Pm(p, kg)).join('L') + 'L' + r.outer.map(p => P(p, kg)).join('L');
   svg.append(el('path', { d: gd, fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 1.3, 'stroke-dasharray': '6 5' }));
@@ -252,32 +302,36 @@ function render() {
 
   // handles and anchors
   if (editing) {
-    const hg = el('g');
-    pts.forEach((p, i) => {
-      const sel = i === selected;
-      for (const side of ['hin', 'hout']) {
-        if ((i === 0 && side === 'hin') || (i === pts.length - 1 && side === 'hout')) continue;
-        const hd = p[side];
-        if (hlen(hd) < 1e-6) continue;
-        const ax = X(p.x * kp), ay = Y(p.y * kp), hx = X((p.x + hd.dx) * kp), hy = Y((p.y + hd.dy) * kp);
-        hg.append(el('line', { x1: ax, y1: ay, x2: hx, y2: hy, stroke: 'var(--accent)', 'stroke-width': 1, opacity: sel ? 1 : .4 }));
-        const c = el('g', { 'data-h': `${i},${side}`, style: 'cursor:grab', opacity: sel ? 1 : .55 });
-        c.append(el('circle', { cx: hx, cy: hy, r: 11, fill: 'transparent' }));
-        c.append(el('circle', { cx: hx, cy: hy, r: 4, fill: 'var(--panel)', stroke: 'var(--accent)', 'stroke-width': 1.5 }));
-        hg.append(c);
-      }
-    });
-    svg.append(hg);
-    pts.forEach((p, i) => {
-      const end = i === 0 || i === pts.length - 1, sel = i === selected;
-      const ax = X(p.x * kp), ay = Y(p.y * kp), rr = sel ? 7.5 : 6;
-      const c = el('g', { 'data-i': i, style: 'cursor:grab' });
-      c.append(el('circle', { cx: ax, cy: ay, r: 14, fill: 'transparent' }));
-      const look = { fill: end ? 'var(--panel)' : 'var(--ink)', stroke: sel ? 'var(--accent)' : 'var(--ink)', 'stroke-width': end || sel ? 2.5 : 1.5 };
-      if (pointMode(i) === 'smooth') c.append(el('circle', { cx: ax, cy: ay, r: rr, ...look }));
-      else c.append(el('rect', { x: ax - rr * .8, y: ay - rr * .8, width: rr * 1.6, height: rr * 1.6, transform: `rotate(45 ${ax} ${ay})`, ...look }));
-      svg.append(c);
-    });
+    for (const which of ['trimPts', 'pts']) {
+      const lp = line(which), trim = which === 'trimPts';
+      const ink = trim ? 'var(--clay)' : 'var(--ink)';
+      const hg = el('g');
+      lp.forEach((p, i) => {
+        const sel = which === selLine && i === selected;
+        for (const side of ['hin', 'hout']) {
+          if ((i === 0 && side === 'hin') || (i === lp.length - 1 && side === 'hout')) continue;
+          const hd = p[side];
+          if (hlen(hd) < 1e-6) continue;
+          const ax = X(p.x * kp), ay = Y(p.y * kp), hx = X((p.x + hd.dx) * kp), hy = Y((p.y + hd.dy) * kp);
+          hg.append(el('line', { x1: ax, y1: ay, x2: hx, y2: hy, stroke: 'var(--accent)', 'stroke-width': 1, opacity: sel ? 1 : .4 }));
+          const c = el('g', { 'data-h': `${which},${i},${side}`, style: 'cursor:grab', opacity: sel ? 1 : .55 });
+          c.append(el('circle', { cx: hx, cy: hy, r: 11, fill: 'transparent' }));
+          c.append(el('circle', { cx: hx, cy: hy, r: 4, fill: 'var(--panel)', stroke: 'var(--accent)', 'stroke-width': 1.5 }));
+          hg.append(c);
+        }
+      });
+      svg.append(hg);
+      lp.forEach((p, i) => {
+        const end = i === 0 || i === lp.length - 1, sel = which === selLine && i === selected;
+        const ax = X(p.x * kp), ay = Y(p.y * kp), rr = (sel ? 7.5 : 6) * (trim ? .85 : 1);
+        const c = el('g', { 'data-i': `${which},${i}`, style: 'cursor:grab' });
+        c.append(el('circle', { cx: ax, cy: ay, r: 14, fill: 'transparent' }));
+        const look = { fill: end ? 'var(--panel)' : ink, stroke: sel ? 'var(--accent)' : ink, 'stroke-width': end || sel ? 2.5 : 1.5 };
+        if (pointMode(i, which) === 'smooth') c.append(el('circle', { cx: ax, cy: ay, r: rr, ...look }));
+        else c.append(el('rect', { x: ax - rr * .8, y: ay - rr * .8, width: rr * 1.6, height: rr * 1.6, transform: `rotate(45 ${ax} ${ay})`, ...look }));
+        svg.append(c);
+      });
+    }
   }
 
   function label(x, y, text, anchor = 'middle', color = 'var(--ink)') {
@@ -338,21 +392,34 @@ function renderPanel(r) {
   set('f-trim', state.trim);
   const preset = $('f-trim-preset');
   preset.value = [...preset.options].some(o => +o.value === state.trim && o.value !== 'custom') ? String(state.trim) : 'custom';
+  const clay = rawClay(state, r);
+  const outlined = clay.fromOutline;
+  preset.disabled = outlined; $('f-trim').disabled = outlined;
+  $('trimNote').hidden = !outlined;
+  $('trimNote').innerHTML = outlined
+    ? `<b>${wt(clay.trimmed)} trimmed away</b>, measured from the trim outline you drew, so the percentage is switched off. <button class="link" id="trimRemove">Remove the outline</button> to use a percentage again.`
+    : '';
 
-  const wallPts = pts.length - 2;
+  const trimSel = selLine === 'trimPts' && hasTrimOutline(state);
+  const lp = trimSel ? state.trimPts : pts;
+  const count = trimSel ? lp.length : lp.length - 2, max = trimSel ? MAX_TRIM_POINTS : MAX_WALL_POINTS;
   $('palette').hidden = !editing;
-  $('ptCount').textContent = `${wallPts} / ${MAX_WALL_POINTS} points`;
-  $('addPt').disabled = wallPts >= MAX_WALL_POINTS;
-  $('delPt').disabled = !(selected > 0 && selected < pts.length - 1);
+  $('ptCount').textContent = `${trimSel ? 'trim ' : ''}${count} / ${max} points`;
+  $('addPt').disabled = lp.length >= maxPoints(trimSel ? 'trimPts' : 'pts');
+  $('delPt').disabled = !(selected > 0 && selected < lp.length - 1);
+  $('trimTool').classList.toggle('on', hasTrimOutline(state));
+  $('trimTool').title = hasTrimOutline(state) ? 'Remove the trim outline' : 'Draw a trim outline: the clay as thrown, before trimming';
   $('editToggle').textContent = editing ? 'Done editing' : 'Edit shape';
 
-  const hasSel = editing && selected >= 0 && selected < pts.length;
-  const isEnd = hasSel && (selected === 0 || selected === pts.length - 1);
+  const hasSel = editing && selected >= 0 && selected < lp.length;
+  const isEnd = hasSel && (selected === 0 || selected === lp.length - 1);
   const mode = hasSel ? pointMode(selected) : null;
   $('ptInfo').textContent = '';
   if (hasSel) {
-    const p = pts[selected];
-    const name = selected === 0 ? 'Base' : selected === pts.length - 1 ? 'Rim' : `Point ${selected}`;
+    const p = lp[selected];
+    const name = trimSel
+      ? (selected === 0 ? 'Trim outline start' : selected === lp.length - 1 ? 'Trim outline meets the wall' : `Trim point ${selected}`)
+      : (selected === 0 ? 'Base' : selected === lp.length - 1 ? 'Rim' : `Point ${selected}`);
     $('ptInfo').textContent = `${name}: radius ${fx(p.x * kp)} · height ${fx(p.y * kp)} cm`;
   }
   $('ptType').querySelectorAll('button').forEach(b => {
@@ -377,7 +444,7 @@ function renderPanel(r) {
     <h2>Results</h2>
     <div class="big">
       <div><div class="label">Capacity, fired</div><div class="val">${vol(r.brimVol)}</div><div class="sub">${vol(r.fillVol)} to fill line</div></div>
-      <div><div class="label">Raw clay</div><div class="val">${wt(r.clay * k3 * state.density * (1 + state.trim / 100))}</div><div class="sub">${state.trim ? `${wt(r.clay * k3 * state.density)} in the pot + ${fx(state.trim, 0)}% trimming` : `${vol(r.clay * k3)} of wet clay`}</div></div>
+      <div><div class="label">Raw clay</div><div class="val">${wt(clay.total)}</div><div class="sub">${clay.fromOutline ? `${wt(clay.inPot)} in the pot + ${wt(clay.trimmed)} trimmed away` : state.trim ? `${wt(clay.inPot)} in the pot + ${fx(state.trim, 0)}% trimming` : `${vol(r.clay * k3)} of wet clay`}</div></div>
     </div>
     <table>
       <thead><tr><th>outside <span class="in">/ inside</span></th><th class="${fc}">Fired</th><th class="${tc}">Thrown</th></tr></thead>
@@ -402,9 +469,9 @@ function toModel(e) {
 svg.addEventListener('pointerdown', e => {
   if (!editing) return;
   const hh = e.target.closest('[data-h]'), ha = e.target.closest('[data-i]');
-  if (ha) { dragging = { i: +ha.dataset.i }; selected = dragging.i; }
-  else if (hh) { const [i, side] = hh.dataset.h.split(','); dragging = { i: +i, side }; selected = +i; }
-  else { if (selected >= 0) { selected = -1; render(); } return; }
+  if (ha) { const [which, i] = ha.dataset.i.split(','); dragging = { which, i: +i }; select(which, +i); }
+  else if (hh) { const [which, i, side] = hh.dataset.h.split(','); dragging = { which, i: +i, side }; select(which, +i); }
+  else { if (selected >= 0) { select('pts', -1); render(); } return; }
   svg.setPointerCapture(e.pointerId);
   e.preventDefault();
   render();
@@ -412,8 +479,9 @@ svg.addEventListener('pointerdown', e => {
 svg.addEventListener('pointermove', e => {
   if (!dragging) return;
   const p = toModel(e);
-  if (dragging.side) moveHandle(dragging.i, dragging.side, p.x, p.y, e.altKey);
-  else movePoint(dragging.i, p.x, p.y);
+  if (dragging.side) moveHandle(dragging.which, dragging.i, dragging.side, p.x, p.y, e.altKey);
+  else movePoint(dragging.which, dragging.i, p.x, p.y);
+  attachTrim(state);
   render();
 });
 const endDrag = () => { if (dragging) { dragging = null; render(); persist(); } };
@@ -423,8 +491,8 @@ svg.addEventListener('dblclick', e => {
   if (!editing) return;
   const ha = e.target.closest('[data-i]');
   if (ha) {
-    const i = +ha.dataset.i;
-    if (i > 0 && i < state.pts.length - 1) setPointMode(i, pointMode(i) === 'smooth' ? 'sharp' : 'smooth');
+    const [which, si] = ha.dataset.i.split(','), i = +si;
+    if (i > 0 && i < line(which).length - 1) setPointMode(i, pointMode(i, which) === 'smooth' ? 'sharp' : 'smooth', which);
   } else if (!e.target.closest('[data-h]')) {
     const p = toModel(e);
     addPointAt(Math.abs(p.x), p.y, 12 / (fit.s * kPrimary()));
@@ -432,7 +500,7 @@ svg.addEventListener('dblclick', e => {
   render(); persist();
 });
 document.addEventListener('keydown', e => {
-  if ((e.key === 'Delete' || e.key === 'Backspace') && !/INPUT|TEXTAREA/.test(document.activeElement.tagName) && selected > 0) {
+  if ((e.key === 'Delete' || e.key === 'Backspace') && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && selected > 0) {
     removePoint(selected); render(); persist(); e.preventDefault();
   }
 });
@@ -479,7 +547,12 @@ $('name').addEventListener('input', e => { state.name = e.target.value; persist(
 
 $('addPt').addEventListener('click', () => { addPointInBiggestGap(); render(); persist(); });
 $('delPt').addEventListener('click', () => { removePoint(selected); render(); persist(); });
-$('editToggle').addEventListener('click', () => { editing = !editing; if (!editing) selected = -1; render(); });
+$('trimTool').addEventListener('click', () => { toggleTrimOutline(); fit = null; render(); persist(); });
+$('trimNote').addEventListener('click', e => {
+  if (e.target.id !== 'trimRemove') return;
+  delete state.trimPts; select('pts', -1); fit = null; render(); persist();
+});
+$('editToggle').addEventListener('click', () => { editing = !editing; if (!editing) select('pts', -1); render(); });
 
 new ResizeObserver(() => { fit = null; render(); }).observe(svg);
 matchMedia('(max-width: 800px)').addEventListener('change', () => { editing = !isMobile(); render(); });
@@ -491,7 +564,7 @@ return {
     if (!s) return false;
     if (dragging) return false; // never yank a point out from under a drag
     state = { ...s, view: state.view, volUnit: state.volUnit, wUnit: state.wUnit };
-    if (!keepSelection || selected >= state.pts.length) selected = -1;
+    if (!keepSelection || selected >= line().length) select('pts', -1);
     fit = null; render();
     return true;
   },

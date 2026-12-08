@@ -218,3 +218,7 @@ dialog.confirm { border: 1px solid var(--line); border-radius: 14px; padding: 0;
 dialog.confirm::backdrop { background: rgba(0,0,0,.3); }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .btn.danger { background: var(--warn); border-color: var(--warn); color: #fff; }
+.trim-note { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--bg); color: var(--ink); }
+.trim-note b { color: var(--clay); font-weight: 600; }
+select:disabled, input:disabled { opacity: .45; }
+.tool.on:hover:not(:disabled) { background: var(--ink); opacity: .88; }

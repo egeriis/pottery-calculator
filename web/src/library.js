@@ -1,6 +1,6 @@
 // The design library, kept in localStorage so it works signed out and offline.
 // Each record: { id, name, data, updatedAt, deletedAt, dirty }
-//   data      the design without its name: { app, version, units, shrink, wall, floor, fill, density, trim, pts }
+//   data      the design without its name: { app, version, units, shrink, wall, floor, fill, density, trim, pts[, trimPts] }
 //   updatedAt ISO time of the last edit on any device; the newest edit wins a conflict
 //   deletedAt ISO time it was deleted (kept as a tombstone so the delete syncs), or null
 //   dirty     true while the change still has to be uploaded

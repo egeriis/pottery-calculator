@@ -29,6 +29,15 @@ export const cases = [
   { label: 'walls meet in the middle', design: { ...base, wall: 4 } },
   { label: 'floor thicker than pot', design: { ...base, floor: 12 } },
   { label: 'closed form', freeForm: true, design: { ...base, name: 'Closed form', pts: pts([[3, 0], [6, 5], [5, 11], [0, 12]]) } },
+  { label: 'bowl with a trim outline', design: { ...base, name: 'Trimmed bowl', trim: 60,
+    pts: pts([[3, 0], [7, 2.5], [9.5, 6], [10, 7.5]]),
+    trimPts: pts([[5.5, 0], [7.4, 1.2], [6.85, 2.2]]) } },
+  { label: 'mug with a straight trim outline', design: { ...base, trimPts: [
+    { x: 4.8, y: 0, type: 'sharp', hin: { dx: 0, dy: 0 }, hout: { dx: 0, dy: 0 } },
+    { x: 4.8, y: 1.5, type: 'sharp', hin: { dx: 0, dy: 0 }, hout: { dx: 0, dy: 0 } },
+    { x: 4.4, y: 3, type: 'sharp', hin: { dx: 0, dy: 0 }, hout: { dx: 0, dy: 0 } },
+  ] } },
+  { label: 'trim outline without handles', design: { ...base, trimPts: [{ x: 5, y: 0.4 }, { x: 4.3, y: 2 }] } },
   { label: 'rim curls in below the shoulder', freeForm: true, design: { ...base, name: 'Curled rim', pts: pts([[3.5, 0], [6, 6], [4.5, 10.5], [3, 8.5]]) } },
 ];
 
@@ -40,7 +49,8 @@ export function results(design) {
     ok: r.ok, H: r.H, maxR: r.maxR, maxY: r.maxY, depth: r.depth,
     inRimR: r.inRimR, inMaxR: r.inMaxR, inFloorR: r.inFloorR,
     brimVol: r.brimVol, fillVol: r.fillVol, clay: r.clay,
-    rawClayInPot: clay.inPot, rawClayTotal: clay.total, warnings: r.warn.length,
+    rawClayInPot: clay.inPot, rawClayTotal: clay.total, trimVol: r.trimVol, rawClayTrimmed: clay.trimmed,
+    warnings: r.warn.length,
   };
 }
 

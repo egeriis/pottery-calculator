@@ -16,6 +16,11 @@ Lengths are fired cm (`wall` and `floor` too, even though the app shows them in 
 and `trim` are percentages, and `density` is g/cm³. `pts` runs from the base corner up the outer
 wall to the rim, with bezier handles as offsets.
 
+`trimPts` is optional: the trim outline, the clay as thrown before trimming, in the same point
+format. It starts on the base line outside the base corner and ends on the outer wall. The clay
+between it and the wall is the trimmings, so raw clay = clay in the pot + that clay, and the
+`trim` percentage is ignored while an outline exists. Designs without one leave the key out.
+
 ## The database
 
 `supabase/migrations/…_designs.sql` creates one table, `designs`:

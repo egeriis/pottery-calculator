@@ -45,3 +45,32 @@ test('default mug numbers', () => {
   assert.ok(r.brimVol > 300 && r.brimVol < 600, `capacity ${r.brimVol}`);
   assert.ok(r.rawClayTotal > 300 && r.rawClayTotal < 900, `clay ${r.rawClayTotal}`);
 });
+
+test('trim outline replaces the trimming percentage', async () => {
+  const g = await import('../src/geometry.js');
+  const d = g.clone(g.DEFAULT_DESIGN);
+  const plain = g.rawClay(d);
+  assert.equal(plain.fromOutline, false);
+  assert.ok(Math.abs(plain.total - plain.inPot * 1.1) < 1e-9);
+
+  d.trimPts = g.defaultTrimOutline(d);
+  g.attachTrim(d);
+  const r = g.compute(d), c = g.rawClay(d, r);
+  assert.equal(c.fromOutline, true);
+  assert.ok(r.trimVol > 0);
+  assert.ok(Math.abs(c.trimmed - r.trimVol * g.shrinkFactor(d) ** 3 * d.density) < 1e-9);
+  d.trim = 90; // the percentage no longer counts
+  assert.ok(Math.abs(g.rawClay(d).total - c.total) < 1e-9);
+
+  // the outline survives the file format and the end stays on the wall
+  const back = g.sanitize(JSON.parse(JSON.stringify(g.toPotFile(d))));
+  assert.deepEqual(back.trimPts, d.trimPts);
+  const end = d.trimPts[d.trimPts.length - 1], q = g.nearestOnProfile(g.sampleOuter(d.pts), end);
+  assert.ok(q.d < 1e-9);
+  assert.equal(g.sanitize(g.toPotFile(g.clone(g.DEFAULT_DESIGN))).trimPts, undefined);
+
+  // an outline drawn inside the pot trims nothing
+  d.trimPts = g.withAutoHandles([{ x: 3.9, y: 0 }, { x: 3.0, y: 1 }, { x: 4.4, y: 3 }]);
+  d.trimPts[0].x = 3.8;
+  assert.equal(g.compute(d).trimVol, 0);
+});

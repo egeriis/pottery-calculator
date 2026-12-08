@@ -53,10 +53,14 @@
             <svg viewBox="0 0 24 24"><path d="M3 18L12 6l9 12"/><path d="M12 6V3" opacity=".0"/><circle cx="12" cy="6" r="2.2" class="dot hollow"/></svg><span>Straight</span>
           </button>
         </div>
+        <div class="tool-sep"></div>
+        <button class="tool" id="trimTool" title="Draw a trim outline: the clay as thrown, before trimming">
+          <svg viewBox="0 0 24 24"><path d="M9 4C9 12 6 15 6 20h13c0-4-2-6-4-8" stroke-dasharray="2.6 2"/><path d="M9 20l3-3M12 20l4-4M15 20l3-3" stroke-width="1.2"/></svg><span>Trim</span>
+        </button>
         <div class="tool-count" id="ptCount"></div>
       </div>
     </div>
-    <div class="hint" id="hint">Click a point to select it, then drag it or its handles anywhere, even to the centre line to close the form · Alt-drag a handle for a sharp corner · double-click a point to switch smooth/sharp · double-click near the wall to add a point · Delete removes the selected point</div>
+    <div class="hint" id="hint">Click a point to select it, then drag it or its handles anywhere, even to the centre line to close the form · Alt-drag a handle for a sharp corner · double-click a point to switch smooth/sharp · double-click near the wall to add a point · Delete removes the selected point · Trim draws the clay as thrown, before trimming</div>
   </section>
 
   <aside class="side">
@@ -98,7 +102,8 @@
         </div>
         <div class="field"><label for="f-trim">Extra clay <span class="unit">%</span></label><input id="f-trim" type="number" step="5" min="0" max="300"></div>
       </div>
-      <p class="note">Shrinkage is total linear shrinkage, wet to fired, applied the same way to every dimension. Raw clay weight is the thrown (wet) clay volume times the density, plus the trimming allowance. The presets come from comparing this calculator with Lakeside Pottery’s clay-weight chart; they cover clay trimmed away from thick bottoms and foot rings, and for teapots the lid and spout. Handles aren’t included.</p>
+      <p class="note trim-note" id="trimNote" hidden></p>
+      <p class="note">Shrinkage is total linear shrinkage, wet to fired, applied the same way to every dimension. Raw clay weight is the thrown (wet) clay volume times the density, plus the trimming allowance. For an exact figure, use Trim on the drawing to outline the clay as thrown; the trimmings are then measured from it instead. The presets come from comparing this calculator with Lakeside Pottery’s clay-weight chart; they cover clay trimmed away from thick bottoms and foot rings, and for teapots the lid and spout. Handles aren’t included.</p>
     </section>
   </aside>
 </main>

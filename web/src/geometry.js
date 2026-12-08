@@ -7,6 +7,7 @@
 // the two handles in line, 'sharp' lets them move independently.
 
 export const MAX_WALL_POINTS = 5;
+export const MAX_TRIM_POINTS = 5;
 export const ML_PER_FLOZ = 29.5735;
 export const G_PER_LB = 453.592;
 export const DESIGN_KEYS = ['shrink', 'wall', 'floor', 'fill', 'density', 'trim'];
@@ -19,32 +20,45 @@ export const DEFAULT_DESIGN = Object.freeze({
 
 export function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
+// Anchors from a file: numbers checked, handles added to files from before handles existed.
+// Returns null if a point has no usable position.
+function cleanAnchors(list, max) {
+  const okH = h => h && isFinite(+h.dx) && isFinite(+h.dy);
+  const hadHandles = list.every(p => p && okH(p.hin) && okH(p.hout));
+  let pts = list.slice(0, max).map(p => ({
+    x: +p?.x, y: +p?.y, type: p?.type === 'sharp' ? 'sharp' : 'smooth',
+    hin: okH(p?.hin) ? { dx: +p.hin.dx, dy: +p.hin.dy } : { dx: 0, dy: 0 },
+    hout: okH(p?.hout) ? { dx: +p.hout.dx, dy: +p.hout.dy } : { dx: 0, dy: 0 },
+  }));
+  if (pts.some(p => !isFinite(p.x) || !isFinite(p.y))) return null;
+  if (!hadHandles) pts = withAutoHandles(pts);
+  pts[0].y = 0;
+  return pts;
+}
+
 // Accepts a .pot.json object (or anything shaped like a design) and returns a clean
-// design { name, shrink, wall, floor, fill, density, trim, pts }, or null.
+// design { name, shrink, wall, floor, fill, density, trim, pts[, trimPts] }, or null.
+// trimPts, the optional trim outline, is left out when there isn't one.
 export function sanitize(o) {
   if (!o || !Array.isArray(o.pts) || o.pts.length < 2) return null;
   const s = { ...clone(DEFAULT_DESIGN), ...o };
-  const okH = h => h && isFinite(+h.dx) && isFinite(+h.dy);
-  const hadHandles = o.pts.every(p => okH(p.hin) && okH(p.hout));
-  s.pts = o.pts.slice(0, MAX_WALL_POINTS + 2).map(p => ({
-    x: +p.x, y: +p.y, type: p.type === 'sharp' ? 'sharp' : 'smooth',
-    hin: okH(p.hin) ? { dx: +p.hin.dx, dy: +p.hin.dy } : { dx: 0, dy: 0 },
-    hout: okH(p.hout) ? { dx: +p.hout.dx, dy: +p.hout.dy } : { dx: 0, dy: 0 },
-  }));
-  if (s.pts.some(p => !isFinite(p.x) || !isFinite(p.y))) return null;
-  if (!hadHandles) s.pts = withAutoHandles(s.pts); // designs saved before handles existed
+  s.pts = cleanAnchors(o.pts, MAX_WALL_POINTS + 2);
+  if (!s.pts) return null;
   for (const k of DESIGN_KEYS) s[k] = isFinite(+s[k]) ? +s[k] : DEFAULT_DESIGN[k];
-  s.pts[0].y = 0;
   const out = { name: typeof s.name === 'string' && s.name ? s.name : DEFAULT_DESIGN.name, pts: s.pts };
   for (const k of DESIGN_KEYS) out[k] = s[k];
+  const trimPts = Array.isArray(o.trimPts) && o.trimPts.length >= 2 ? cleanAnchors(o.trimPts, MAX_TRIM_POINTS) : null;
+  if (trimPts) out.trimPts = trimPts;
   return out;
 }
 
 // The shared design format: what .pot.json files hold, and what the database stores
 // in designs.data (without the name, which has its own column there).
 export function toPotFile(design) {
-  const { name, shrink, wall, floor, fill, density, trim, pts } = design;
-  return { app: 'pottery-planner', version: 2, units: 'fired cm', name, shrink, wall, floor, fill, density, trim, pts };
+  const { name, shrink, wall, floor, fill, density, trim, pts, trimPts } = design;
+  const f = { app: 'pottery-planner', version: 2, units: 'fired cm', name, shrink, wall, floor, fill, density, trim, pts };
+  if (hasTrimOutline(design)) f.trimPts = trimPts;
+  return f;
 }
 
 // ---------- geometry ----------
@@ -179,13 +193,66 @@ export function clipBelow(loop, level) {
 }
 
 // Volume of revolution about the vertical axis for a closed profile loop: ∮ πx² dy.
-export function loopVolume(loop) {
+// Signed: positive when the loop runs up its outer side and down its inner side.
+export function signedLoopVolume(loop) {
   let v = 0;
   for (let i = 0; i < loop.length; i++) {
     const a = loop[i], b = loop[(i + 1) % loop.length];
     v += (b.y - a.y) * (a.x * a.x + a.x * b.x + b.x * b.x);
   }
-  return Math.abs(v) * Math.PI / 3;
+  return v * Math.PI / 3;
+}
+export const loopVolume = loop => Math.abs(signedLoopVolume(loop));
+
+// ---------- trim outline ----------
+// An optional second outline, drawn around the lower pot: the clay as thrown, before
+// trimming. It starts on the base line, outside the base corner, and ends on the outer
+// wall. The clay between it and the finished wall is what gets trimmed away.
+
+export const hasTrimOutline = s => Array.isArray(s.trimPts) && s.trimPts.length >= 2;
+
+// The point on a sampled profile nearest to p: { x, y, i } where the point lies on
+// the stretch from sample i to i + 1.
+export function nearestOnProfile(outer, p) {
+  let best = { d: Infinity, x: outer[0].x, y: outer[0].y, i: 0 };
+  for (let i = 0; i < outer.length - 1; i++) {
+    const a = outer[i], b = outer[i + 1], dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy;
+    const t = L2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2)) : 0;
+    const x = a.x + dx * t, y = a.y + dy * t, d = Math.hypot(p.x - x, p.y - y);
+    if (d < best.d) best = { d, x, y, i };
+  }
+  return best;
+}
+
+// The trimmed-away region as a closed loop: up the trim outline, onto the wall where it
+// ends, down the wall to the base corner, and back along the base line.
+export function trimLoop(s, outer) {
+  if (!hasTrimOutline(s)) return null;
+  const t = sampleOuter(s.trimPts, 24);
+  const j = nearestOnProfile(outer, t[t.length - 1]);
+  return [...t, { x: j.x, y: j.y }, ...outer.slice(0, j.i + 1).reverse()];
+}
+
+// Keeps a trim outline attached: its start on the base line outside the base corner,
+// its end on the outer wall. Call after any edit to the wall or the outline.
+export function attachTrim(s) {
+  if (!hasTrimOutline(s)) return;
+  const t = s.trimPts, first = t[0], last = t[t.length - 1];
+  first.y = 0; first.x = Math.max(first.x, s.pts[0].x);
+  const j = nearestOnProfile(sampleOuter(s.pts), last);
+  last.x = j.x; last.y = j.y;
+}
+
+// A starting trim outline: a wider, thicker foot that rises to meet the wall a third of
+// the way up.
+export function defaultTrimOutline(s) {
+  const outer = sampleOuter(s.pts);
+  let H = 0;
+  for (const p of outer) H = Math.max(H, p.y);
+  const join = outer.find(p => p.y >= H * 0.3) || outer[outer.length - 1];
+  const base = s.pts[0];
+  const sx = Math.max(base.x + 0.8, base.x + (join.x - base.x) * 0.6);
+  return withAutoHandles([{ x: sx, y: 0 }, { x: Math.max(sx, join.x) + 0.3, y: join.y * 0.5 }, { x: join.x, y: join.y }]);
 }
 
 // The profile can go anywhere: the rim may sit below the shoulder or reach the axis to close
@@ -204,6 +271,7 @@ export function compute(s) {
   if (inner.length < 2) {
     res.warn.push('The floor is thicker than the pot is tall.');
     Object.assign(res, { ok: false, clay: loopVolume([{ x: 0, y: 0 }, ...outer, { x: 0, y: outer[outer.length - 1].y }]), brimVol: 0, fillVol: 0, depth: 0, inRimR: 0, inMaxR: 0, inMaxY: 0, inFloorR: 0, closed: false });
+    addTrim(s, res);
     return res;
   }
   res.ok = true;
@@ -224,6 +292,7 @@ export function compute(s) {
   for (const p of res.cavFill) if (Math.abs(p.y - res.fillLevel) < 1e-9) res.fillLineR = Math.max(res.fillLineR, p.x);
   res.clayChain = [...outer, ...inner.slice().reverse()];
   res.clay = loopVolume([{ x: 0, y: 0 }, ...res.clayChain, { x: 0, y: s.floor }]);
+  addTrim(s, res);
 
   res.inRimR = end.x;
   res.inFloorR = inner[0].x;
@@ -240,12 +309,23 @@ export function compute(s) {
   return res;
 }
 
+// trimVol: fired cm³ of clay the trim outline adds outside the finished wall (0 without one).
+function addTrim(s, res) {
+  res.trimLoop = trimLoop(s, res.outer);
+  res.trimVol = res.trimLoop ? Math.max(0, signedLoopVolume(res.trimLoop)) : 0;
+}
+
 export const shrinkFactor = s => 1 / (1 - Math.min(s.shrink, 60) / 100);
 export function maxRadius(pts) { let m = 0; for (const p of sampleOuter(pts, 24)) m = Math.max(m, p.x); return m; }
 export function scaleX(p, f) { p.x *= f; p.hin.dx *= f; p.hout.dx *= f; }
 
-// Raw clay weight in grams, as shown in the results panel.
+// Raw clay weight in grams, as shown in the results panel. With a trim outline, the
+// trimmings are the clay it encloses and the percentage is ignored; without one, the
+// trimming allowance percentage is added instead.
 export function rawClay(s, r = compute(s)) {
-  const wet = r.clay * shrinkFactor(s) ** 3 * s.density;
-  return { inPot: wet, total: wet * (1 + s.trim / 100), wetVolume: r.clay * shrinkFactor(s) ** 3 };
+  const k3 = shrinkFactor(s) ** 3;
+  const wet = r.clay * k3 * s.density;
+  const fromOutline = hasTrimOutline(s);
+  const trimmed = fromOutline ? r.trimVol * k3 * s.density : wet * s.trim / 100;
+  return { inPot: wet, trimmed, total: wet + trimmed, fromOutline, wetVolume: r.clay * k3 };
 }
