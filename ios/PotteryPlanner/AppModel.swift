@@ -22,14 +22,19 @@ final class AppModel {
   var syncAvailable: Bool { supabase != nil }
 
   init() {
-    library = Library(fileURL: Library.defaultFileURL())
-    if library.designs.isEmpty { library.create() }
+    if Screenshots.scene != nil {
+      library = Library(fileURL: Screenshots.libraryURL())
+      Screenshots.seed(library)
+    } else {
+      library = Library(fileURL: Library.defaultFileURL())
+      if library.designs.isEmpty { library.create() }
+    }
 
     // Set in Config/Secrets.xcconfig, passed through Info.plist.
     let info = Bundle.main.infoDictionary ?? [:]
     let host = (info["SupabaseHost"] as? String ?? "").trimmingCharacters(in: .whitespaces)
     let key = (info["SupabasePublishableKey"] as? String ?? "").trimmingCharacters(in: .whitespaces)
-    if !host.isEmpty, !host.contains("$("), !key.isEmpty, !key.contains("$("), let url = URL(string: "https://\(host)") {
+    if Screenshots.scene == nil, !host.isEmpty, !host.contains("$("), !key.isEmpty, !key.contains("$("), let url = URL(string: "https://\(host)") {
       let client = SupabaseClient(
         supabaseURL: url, supabaseKey: key,
         options: SupabaseClientOptions(auth: .init(emitLocalSessionAsInitialSession: true))

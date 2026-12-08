@@ -20,6 +20,8 @@ public struct Results: Sendable {
   public var clayChain: [P] = []
   public var clay = 0.0
   public var inRimR = 0.0, inFloorR = 0.0, inMaxR = 0.0, inMaxY = 0.0
+  public var closed = false
+  public var fillLineR = 0.0
   public var warnings: [String] = []
 }
 
@@ -158,17 +160,18 @@ public enum Geometry {
     return [start] + rest.map { P(x: $0.x, y: $0.y) }
   }
 
-  // Inner wall clipped at a liquid level.
-  static func cavityChain(_ inner: [P], _ level: Double) -> [P] {
-    var out = [inner[0]]
-    for i in 1..<max(inner.count, 1) {
-      let a = inner[i - 1], b = inner[i]
-      if b.y >= level {
-        let w = b.y == a.y ? 0 : (level - a.y) / (b.y - a.y)
+  /// The part of a closed loop at or below a liquid level (Sutherland–Hodgman against one line).
+  /// Works for any simple loop: pieces joined along the level line add no volume.
+  public static func clipBelow(_ loop: [P], _ level: Double) -> [P] {
+    var out: [P] = []
+    for i in 0..<loop.count {
+      let a = loop[i], b = loop[(i + 1) % loop.count]
+      let ain = a.y <= level, bin = b.y <= level
+      if ain { out.append(a) }
+      if ain != bin {
+        let w = (level - a.y) / (b.y - a.y)
         out.append(P(x: a.x + (b.x - a.x) * w, y: level))
-        return out
       }
-      out.append(b)
     }
     return out
   }
@@ -183,10 +186,13 @@ public enum Geometry {
     return abs(v) * Double.pi / 3
   }
 
+  // The profile can go anywhere: the rim may sit below the shoulder or reach the axis to close
+  // the form. Capacity is the cavity below the rim's inner edge (or all of it, when closed).
   public static func compute(_ s: Design) -> Results {
     var res = Results()
     let outer = sampleOuter(s.pts)
-    let H = s.pts[s.pts.count - 1].y
+    var H = 0.0
+    for p in outer { H = max(H, p.y) }
     res.outer = outer; res.H = H
     var mr = (r: 0.0, y: 0.0)
     for p in outer where p.x > mr.r { mr = (p.x, p.y) }
@@ -197,19 +203,24 @@ public enum Geometry {
     if inner.count < 2 {
       res.warnings.append("The floor is thicker than the pot is tall.")
       res.ok = false
-      res.clay = loopVolume([P(x: 0, y: 0)] + outer + [P(x: 0, y: H)])
+      res.clay = loopVolume([P(x: 0, y: 0)] + outer + [P(x: 0, y: outer[outer.count - 1].y)])
       return res
     }
     res.ok = true
     let end = inner[inner.count - 1]
-    res.brim = min(H, end.y)
+    res.closed = end.x <= 1e-3
+    var top = -Double.infinity
+    for p in inner { top = max(top, p.y) }
+    let rimY = outer[outer.count - 1].y
+    res.brim = res.closed ? top : min(rimY, end.y)
     res.depth = res.brim - s.floor
     res.fillLevel = max(s.floor, res.brim - s.fill)
-    res.cavBrim = cavityChain(inner, res.brim)
-    res.cavFill = cavityChain(inner, res.fillLevel)
-    func axisLoop(_ c: [P]) -> [P] { [P(x: 0, y: s.floor)] + c + [P(x: 0, y: c[c.count - 1].y)] }
-    res.brimVol = loopVolume(axisLoop(res.cavBrim))
-    res.fillVol = res.fillLevel > s.floor ? loopVolume(axisLoop(res.cavFill)) : 0
+    let cavity = [P(x: 0, y: s.floor)] + inner + [P(x: 0, y: end.y)]
+    res.cavBrim = clipBelow(cavity, res.brim)
+    res.cavFill = clipBelow(cavity, res.fillLevel)
+    res.brimVol = loopVolume(res.cavBrim)
+    res.fillVol = res.fillLevel > s.floor ? loopVolume(res.cavFill) : 0
+    for p in res.cavFill where abs(p.y - res.fillLevel) < 1e-9 { res.fillLineR = max(res.fillLineR, p.x) }
     res.clayChain = outer + inner.reversed()
     res.clay = loopVolume([P(x: 0, y: 0)] + res.clayChain + [P(x: 0, y: s.floor)])
 
@@ -219,7 +230,10 @@ public enum Geometry {
     for p in res.cavBrim where p.x > im.r { im = (p.x, p.y) }
     res.inMaxR = im.r; res.inMaxY = im.y
 
-    if inner.contains(where: { $0.x <= 1e-3 }) {
+    // Touching the axis is fine where the form closes at the rim, not anywhere else.
+    var lastOff = inner.count - 1
+    while lastOff >= 0 && inner[lastOff].x <= 1e-3 { lastOff -= 1 }
+    if inner.prefix(max(lastOff, 0)).contains(where: { $0.x <= 1e-3 }) {
       res.warnings.append("The walls meet in the middle: the wall is too thick for this form.")
     }
     return res
@@ -227,6 +241,12 @@ public enum Geometry {
 
   /// 1 / (1 − shrinkage): multiply fired sizes by this to get thrown sizes.
   public static func shrinkFactor(_ s: Design) -> Double { 1 / (1 - min(s.shrink, 60) / 100) }
+
+  public static func maxHeight(_ pts: [Anchor]) -> Double {
+    var m = 0.0
+    for p in sampleOuter(pts, per: 24) { m = max(m, p.y) }
+    return m
+  }
 
   public static func maxRadius(_ pts: [Anchor]) -> Double {
     var m = 0.0

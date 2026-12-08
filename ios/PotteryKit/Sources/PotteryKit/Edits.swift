@@ -5,7 +5,8 @@ public enum PointMode: String, CaseIterable, Sendable { case smooth, sharp, stra
 public enum InsideSize: Sendable { case rim, max, floor, depth }
 
 extension Design {
-  public var height: Double { pts[pts.count - 1].y }
+  /// Overall height: the highest point of the wall, which needn't be the rim.
+  public var height: Double { Geometry.maxHeight(pts) }
 
   public mutating func setHeight(_ h: Double) {
     let H = height
@@ -33,7 +34,7 @@ extension Design {
     }
   }
 
-  public mutating func setRimDiameter(_ d: Double) { pts[pts.count - 1].x = d / 2 }
+  public mutating func setRimDiameter(_ d: Double) { pts[pts.count - 1].x = max(0, d / 2) }
   public mutating func setBaseDiameter(_ d: Double) { pts[0].x = d / 2 }
 
   // Inside sizes depend on the wall in a way that is nearly, but not exactly, an offset,
@@ -52,7 +53,7 @@ extension Design {
       let d = target - cur
       if abs(d) < 1e-4 { break }
       switch kind {
-      case .rim: pts[pts.count - 1].x = max(0.3, pts[pts.count - 1].x + d / 2)
+      case .rim: pts[pts.count - 1].x = max(0, pts[pts.count - 1].x + d / 2)
       case .floor: pts[0].x = max(0.3, pts[0].x + d / 2)
       case .max: setMaxRadius(r.maxR + d / 2)
       case .depth: setHeight(max(floor + 0.2, r.H + d))
@@ -61,14 +62,10 @@ extension Design {
   }
 
   public mutating func movePoint(_ i: Int, x: Double, y: Double) {
-    let n = pts.count
-    pts[i].x = max(0.3, x)
-    if i == 0 { pts[i].y = 0 }
-    else if i == n - 1 { pts[i].y = max(pts[n - 2].y + 0.2, y) }
-    else {
-      let lo = pts[i - 1].y + 0.1, hi = pts[i + 1].y - 0.1
-      pts[i].y = lo < hi ? min(max(y, lo), hi) : (pts[i - 1].y + pts[i + 1].y) / 2
-    }
+    // Points go anywhere above the base line; the rim may reach the axis to close the form.
+    // Only the base corner stays on the ground and away from the axis.
+    if i == 0 { pts[i].x = max(0.3, x); pts[i].y = 0 }
+    else { pts[i].x = max(0, x); pts[i].y = max(0, y) }
   }
 
   public enum Side: Sendable { case hin, hout }
@@ -140,12 +137,10 @@ extension Design {
     }
     if best.d <= tol { return splitSegment(best.i, best.t) }
 
-    // away from the wall: insert by height and give the new point its own smooth handles
-    let H = height
-    if y <= 0.1 || y >= H - 0.1 { return nil }
-    guard let i = pts.firstIndex(where: { $0.y > y }), i > 0 else { return nil }
-    if pts[i - 1].y > y - 0.1 || pts[i].y < y + 0.1 { return nil }
-    pts.insert(Anchor(x: max(0.3, x), y: y, type: .smooth), at: i)
+    // away from the wall: add it to the nearest stretch of wall, where you tapped
+    if y < 0 { return nil }
+    let i = splitSegment(best.i, best.t)
+    pts[i].x = max(0, x); pts[i].y = y
     Geometry.autoHandle(&pts, i)
     return i
   }
@@ -155,7 +150,7 @@ extension Design {
     guard canAddPoint else { return nil }
     var best = 0, gap = -1.0
     for i in 0..<(pts.count - 1) {
-      let g = pts[i + 1].y - pts[i].y
+      let g = hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y)
       if g > gap { gap = g; best = i }
     }
     return splitSegment(best, 0.5)

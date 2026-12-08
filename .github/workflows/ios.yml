@@ -11,7 +11,7 @@ on:
 
 jobs:
   build:
-    name: Build for the simulator
+    name: Build and take simulator screenshots
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -23,6 +23,29 @@ jobs:
           cp Config/Secrets.example.xcconfig Config/Secrets.xcconfig
           xcodegen
           xcodebuild -project PotteryPlanner.xcodeproj -scheme PotteryPlanner \
-            -destination 'generic/platform=iOS Simulator' \
+            -sdk iphonesimulator -configuration Debug -derivedDataPath build \
             -skipPackagePluginValidation -skipMacroValidation \
             CODE_SIGNING_ALLOWED=NO -quiet build
+      - name: Screenshots
+        working-directory: ios
+        run: |
+          set -x
+          APP=$(find build/Build/Products -name 'PotteryPlanner.app' -maxdepth 3 | head -1)
+          DEV=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for r,l in sorted(d.items(), reverse=True) if 'iOS' in r for x in l if x['name'].startswith('iPhone 16 Pro') or x['name'].startswith('iPhone 17 Pro')))")
+          xcrun simctl boot "$DEV"
+          xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl status_bar "$DEV" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+          xcrun simctl install "$DEV" "$APP"
+          mkdir -p ../screenshots
+          for scene in library curl closed delete; do
+            for look in light dark; do
+              xcrun simctl ui "$DEV" appearance $look
+              SIMCTL_CHILD_SCREENSHOT_SCENE=$scene xcrun simctl launch --terminate-running-process "$DEV" me.egeriis.PotteryPlanner
+              sleep 6
+              xcrun simctl io "$DEV" screenshot "../screenshots/ios-$scene-$look.png"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-screenshots
+          path: screenshots/

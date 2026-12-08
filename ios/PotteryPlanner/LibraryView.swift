@@ -43,6 +43,11 @@ struct LibraryView: View {
         }
       }
       .refreshable { await model.syncNow() }
+      .task {
+        guard Screenshots.scene != nil, let first = model.designs.first else { return }
+        if Screenshots.opensEditor { path = [first.id] }
+        if Screenshots.deleteDialog { deleting = first }
+      }
       .navigationTitle("Library")
       .navigationDestination(for: UUID.self) { id in EditorView(id: id) }
       .toolbar {

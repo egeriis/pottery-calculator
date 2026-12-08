@@ -68,6 +68,7 @@ struct EditorView: View {
       guard ed == nil, let d = model.design(id) else { return }
       let m = EditorModel(design: d)
       m.fired = viewMode != "thrown"
+      if Screenshots.scene != nil { m.editing = true; m.selected = d.pts.count - 1 }
       ed = m
     }
     .onChange(of: model.remoteRevision) {
@@ -143,8 +144,9 @@ private struct EditorContent: View {
             .frame(height: 400)
             .background(RoundedRectangle(cornerRadius: 12).fill(Color(.secondarySystemBackground).opacity(0.5)))
             .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(alignment: .topLeading) { if ed.editing { toolPalette.padding(8) } }
 
-          if ed.editing { pointTools }
+          if ed.editing { pointInfo }
         }
 
         // Fired / thrown table
@@ -182,8 +184,8 @@ private struct EditorContent: View {
               NumberField(label: "Depth", unit: "cm", value: r.depth * kp, inside: true) { v in guard v > 0.1 else { return }; ed.design.setInside(.depth, v / kp); commit() }
             }
             GridRow {
-              NumberField(label: "Rim Ø", unit: "cm", value: ed.design.pts.last!.x * 2 * kp) { v in guard v > 0.5 else { return }; ed.design.setRimDiameter(v / kp); commit() }
-              NumberField(label: "Rim Ø", unit: "cm", value: r.inRimR * 2 * kp, inside: true) { v in guard v > 0.1 else { return }; ed.design.setInside(.rim, v / kp); commit() }
+              NumberField(label: "Rim Ø", unit: "cm", value: ed.design.pts.last!.x * 2 * kp) { v in guard v >= 0 else { return }; ed.design.setRimDiameter(v / kp); commit() }
+              NumberField(label: "Rim Ø", unit: "cm", value: r.inRimR * 2 * kp, inside: true) { v in guard v >= 0 else { return }; ed.design.setInside(.rim, v / kp); commit() }
             }
             GridRow {
               NumberField(label: "Widest Ø", unit: "cm", value: r.maxR * 2 * kp) { v in guard v > 0.5 else { return }; ed.design.setMaxRadius(v / kp / 2); commit() }
@@ -240,36 +242,57 @@ private struct EditorContent: View {
     .scrollDismissesKeyboard(.interactively)
   }
 
-  @ViewBuilder private var pointTools: some View {
+  /// Drawing tools float on the canvas, like a tool palette in a drawing app.
+  private var toolPalette: some View {
+    let n = ed.design.pts.count, i = ed.selected
+    let hasSel = i >= 0 && i < n, isEnd = i == 0 || i == n - 1
+    let mode: PointMode? = hasSel ? (isEnd && ed.design.pointMode(i) == .sharp ? .smooth : ed.design.pointMode(i)) : nil
+    func tool(_ icon: String, _ label: String, on: Bool = false, enabled: Bool = true, role: ButtonRole? = nil, _ act: @escaping () -> Void) -> some View {
+      Button(role: role, action: act) {
+        Image(systemName: icon).font(.system(size: 16, weight: .medium))
+          .frame(width: 36, height: 36)
+          .background(RoundedRectangle(cornerRadius: 8).fill(on ? Color.accentColor.opacity(0.18) : .clear))
+          .foregroundStyle(on ? Color.accentColor : role == .destructive ? Color.red : Color.primary)
+      }
+      .buttonStyle(.plain)
+      .disabled(!enabled).opacity(enabled ? 1 : 0.35)
+      .accessibilityLabel(label)
+    }
+    return VStack(spacing: 2) {
+      tool("plus", "Add point", enabled: ed.design.canAddPoint) {
+        if let j = ed.design.addPointInBiggestGap() { ed.selected = j; commit() }
+      }
+      tool("minus", "Remove point", enabled: hasSel && !isEnd, role: .destructive) {
+        ed.design.removePoint(i); ed.selected = -1; commit()
+      }
+      Divider().frame(width: 28).padding(.vertical, 3)
+      tool("point.topleft.down.to.point.bottomright.curvepath", isEnd ? "Curved" : "Smooth", on: mode == .smooth, enabled: hasSel) {
+        ed.design.setPointMode(i, .smooth); commit()
+      }
+      tool("chevron.up", "Sharp", on: mode == .sharp, enabled: hasSel && !isEnd) {
+        ed.design.setPointMode(i, .sharp); commit()
+      }
+      tool("line.diagonal", "Straight", on: mode == .straight, enabled: hasSel) {
+        ed.design.setPointMode(i, .straight); commit()
+      }
+      Text("\(n - 2)/\(Design.maxWallPoints)").font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+        .padding(.top, 2).accessibilityLabel("\(n - 2) of \(Design.maxWallPoints) wall points")
+    }
+    .padding(4)
+    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.08)))
+    .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+  }
+
+  @ViewBuilder private var pointInfo: some View {
     let n = ed.design.pts.count
-    VStack(alignment: .leading, spacing: 8) {
-      if ed.selected >= 0 && ed.selected < n {
-        let i = ed.selected, isEnd = i == 0 || i == n - 1
-        let p = ed.design.pts[i]
-        Text("\(i == 0 ? "Base" : i == n - 1 ? "Rim" : "Point \(i)"): radius \(Format.fx(p.x * ed.k)) · height \(Format.fx(p.y * ed.k)) cm")
-          .font(.caption).monospacedDigit()
-        Picker("Point type", selection: Binding(
-          get: { isEnd && ed.design.pointMode(i) == .sharp ? .smooth : ed.design.pointMode(i) },
-          set: { ed.design.setPointMode(i, $0); commit() }
-        )) {
-          Text(isEnd ? "Curved" : "Smooth").tag(PointMode.smooth)
-          if !isEnd { Text("Sharp").tag(PointMode.sharp) }
-          Text("Straight").tag(PointMode.straight)
-        }
-        .pickerStyle(.segmented)
-      } else {
-        Text("Tap a point to select it, then drag it or its handles. Double-tap a point to switch smooth/sharp, or the wall to add a point.")
-          .font(.caption).foregroundStyle(.secondary)
-      }
-      HStack {
-        Text("Wall points: \(n - 2) / \(Design.maxWallPoints)").font(.caption).foregroundStyle(.secondary)
-        Spacer()
-        Button("Add point") { if let i = ed.design.addPointInBiggestGap() { ed.selected = i; commit() } }
-          .disabled(!ed.design.canAddPoint)
-        Button("Remove point", role: .destructive) { ed.design.removePoint(ed.selected); ed.selected = -1; commit() }
-          .disabled(!(ed.selected > 0 && ed.selected < n - 1))
-      }
-      .buttonStyle(.bordered).controlSize(.small)
+    if ed.selected >= 0 && ed.selected < n {
+      let i = ed.selected, p = ed.design.pts[i]
+      Text("\(i == 0 ? "Base" : i == n - 1 ? "Rim" : "Point \(i)"): radius \(Format.fx(p.x * ed.k)) · height \(Format.fx(p.y * ed.k)) cm")
+        .font(.caption).monospacedDigit()
+    } else {
+      Text("Tap a point to select it, then drag it or its handles anywhere, even to the centre line to close the form. Double-tap the wall to add a point.")
+        .font(.caption).foregroundStyle(.secondary)
     }
   }
 

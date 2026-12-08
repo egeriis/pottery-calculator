@@ -86,7 +86,7 @@ struct ProfileCanvas: View {
     // water to the fill line
     if r.ok && r.cavFill.count > 1 && r.fillLevel > ed.design.floor {
       ctx.fill(mirrored(r.cavFill, kp), with: .color(Color.water.opacity(0.22)))
-      let top = r.cavFill[r.cavFill.count - 1]
+      let top = (x: r.fillLineR, y: r.fillLevel)
       var line = Path()
       line.move(to: CGPoint(x: X(-top.x * kp), y: Y(top.y * kp))); line.addLine(to: CGPoint(x: X(top.x * kp), y: Y(top.y * kp)))
       ctx.stroke(line, with: .color(.water), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
@@ -124,8 +124,13 @@ struct ProfileCanvas: View {
     let pts = ed.design.pts
     let rim = pts[pts.count - 1], base = pts[0]
     let topY = min(Double(Y(r.H * max(kp, kg))), pts.map { Double(Y(($0.y + max(0, $0.hin.dy)) * kp)) }.min() ?? 0)
-    hDim(&ctx, X(-rim.x * kp), X(rim.x * kp), CGFloat(min(topY, Double(Y(r.H * kp)))) - 14,
-         "Ø \(Format.fx(rim.x * 2 * kp))", r.ok ? "in \(Format.fx(r.inRimR * 2 * kp))" : nil, below: false)
+    // the rim may sit below the shoulder, or close at the axis (then there is nothing to measure)
+    if rim.x > 0.02 {
+      let rimOnTop = rim.y >= r.H - 1e-6
+      let y = rimOnTop ? CGFloat(min(topY, Double(Y(r.H * kp)))) - 14 : Y(rim.y * kp) - 10
+      hDim(&ctx, X(-rim.x * kp), X(rim.x * kp), y,
+           "Ø \(Format.fx(rim.x * 2 * kp))", r.ok && !r.closed ? "in \(Format.fx(r.inRimR * 2 * kp))" : nil, below: false)
+    }
     hDim(&ctx, X(-base.x * kp), X(base.x * kp), CGFloat(fit.baseY) + 16,
          "Ø \(Format.fx(base.x * 2 * kp))", r.ok ? "floor in \(Format.fx(r.inFloorR * 2 * kp))" : nil, below: true)
     if r.maxR - max(rim.x, base.x) > 0.02 {
