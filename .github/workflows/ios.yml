@@ -9,6 +9,9 @@ on:
     paths: ['ios/**', '.github/workflows/ios.yml']
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     name: Build and take simulator screenshots
@@ -49,3 +52,13 @@ jobs:
         with:
           name: ios-screenshots
           path: screenshots/
+      # Also kept on the ci-screenshots branch, so they can be fetched without artifact storage.
+      - name: Publish to the ci-screenshots branch
+        if: github.event_name != 'pull_request'
+        run: |
+          cd screenshots
+          git init -q -b ci-screenshots
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add . && git commit -qm "Screenshots for ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" ci-screenshots
