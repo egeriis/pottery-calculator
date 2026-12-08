@@ -24,7 +24,7 @@ struct ProfileCanvas: View {
   var body: some View {
     GeometryReader { geo in
       let r = ed.results
-      let fit = dragFit ?? Self.fit(ed.design, r, kT: ed.kThrown, size: geo.size)
+      let fit = dragFit ?? Self.fit(ed.design, r, kT: ed.kThrown, size: geo.size, editing: ed.editing)
       Canvas { ctx, size in draw(&ctx, size: size, r: r, fit: fit) }
         .contentShape(Rectangle())
         .gesture(drag(fit), including: ed.editing ? .all : .none)
@@ -34,14 +34,14 @@ struct ProfileCanvas: View {
     .accessibilityValue("Height \(Format.fx(ed.results.H * ed.k)) centimetres, rim \(Format.fx(ed.design.pts.last!.x * 2 * ed.k)) centimetres across")
   }
 
-  static func fit(_ d: Design, _ r: Results, kT: Double, size: CGSize) -> Fit {
+  static func fit(_ d: Design, _ r: Results, kT: Double, size: CGSize, editing: Bool = false) -> Fit {
     var R = r.maxR, Ht = r.H
     for p in d.pts {
       for h in [p.hin, p.hout] { R = max(R, p.x, p.x + h.dx); Ht = max(Ht, p.y + h.dy) }
     }
     R *= kT; Ht *= kT
     // room for the depth label at the side, and for the tools palette along the top while editing
-    let padX = 80.0, padT = ed.editing ? 72.0 : 40.0, padB = 40.0
+    let padX = 80.0, padT = editing ? 72.0 : 40.0, padB = 40.0
     let w = Double(size.width), h = Double(size.height)
     let s = max(1, min((w - 2 * padX) / (2 * max(R, 0.1)), (h - padT - padB) / max(Ht, 0.1)))
     return Fit(s: s, cx: w / 2, baseY: padT + Ht * s + (h - padT - padB - Ht * s) / 2)
