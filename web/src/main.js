@@ -11,7 +11,7 @@ const $ = id => document.getElementById(id);
 
 const drawer = $('library'), scrim = $('scrim');
 const isOpen = () => !drawer.hidden;
-let renaming = null, confirmDelete = null;
+let renaming = null;
 const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -75,13 +75,12 @@ function setDrawer(on) {
   drawer.hidden = !on;
   scrim.hidden = !on;
   drawer.setAttribute('aria-hidden', String(!on));
-  confirmDelete = null;
   if (on) renderLibrary();
 }
 $('libBtn').addEventListener('click', () => setDrawer(!isOpen()));
 $('libClose').addEventListener('click', () => setDrawer(false));
 scrim.addEventListener('click', () => setDrawer(false));
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && isOpen() && !renaming) setDrawer(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && isOpen() && !renaming && !$('confirmDlg').open) setDrawer(false); });
 $('libNew').addEventListener('click', () => { open(library.create()); sync?.schedule(500); setDrawer(false); });
 
 function details(rec) {
@@ -110,7 +109,7 @@ function renderLibrary() {
         <div class="lib-actions">
           <button class="link" data-act="rename" data-id="${rec.id}">Rename</button>
           <button class="link" data-act="dup" data-id="${rec.id}">Duplicate</button>
-          <button class="link danger" data-act="del" data-id="${rec.id}">${confirmDelete === rec.id ? 'Click again to delete' : 'Delete'}</button>
+          <button class="link danger" data-act="del" data-id="${rec.id}">Delete</button>
         </div>
       </div>
     </li>`;
@@ -121,23 +120,34 @@ function renderLibrary() {
 
 $('libList').addEventListener('click', e => {
   const o = e.target.closest('[data-open]');
-  if (o) { confirmDelete = null; open(o.dataset.open); setDrawer(false); return; }
+  if (o) { open(o.dataset.open); setDrawer(false); return; }
   const b = e.target.closest('[data-act]');
   if (!b) return;
   const id = b.dataset.id;
-  if (b.dataset.act !== 'del') confirmDelete = null;
   if (b.dataset.act === 'rename') { renaming = id; renderLibrary(); }
   else if (b.dataset.act === 'dup') { library.duplicate(id); sync?.schedule(500); renderLibrary(); }
-  else if (b.dataset.act === 'del') {
-    if (confirmDelete !== id) { confirmDelete = id; renderLibrary(); return; }
-    confirmDelete = null;
+  else if (b.dataset.act === 'del') confirmRemove(id);
+});
+
+function confirmRemove(id) {
+  const rec = library.get(id);
+  if (!rec) return;
+  const dlg = $('confirmDlg');
+  $('confirmTitle').textContent = `Delete “${rec.name}”?`;
+  $('confirmText').textContent = sync && library.owner
+    ? 'It’s removed from all your devices. This can’t be undone.'
+    : 'It’s removed from your library. This can’t be undone.';
+  dlg.returnValue = '';
+  dlg.onclose = () => {
+    if (dlg.returnValue !== 'ok') return;
     library.remove(id);
     sync?.schedule(500);
     if (id === openId) openSomething();
     if (!library.list().length) open(library.create());
     renderLibrary();
-  }
-});
+  };
+  dlg.showModal();
+}
 function finishRename(input, save) {
   if (!input || renaming !== input.dataset.rename) return;
   const id = renaming;

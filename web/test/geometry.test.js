@@ -23,7 +23,8 @@ function originalCompute() {
 
 test('matches the original calculator', () => {
   const orig = originalCompute();
-  for (const c of cases) {
+  // free-form profiles (rim below the shoulder, closed forms) weren't possible in the original
+  for (const c of cases.filter(c => !c.freeForm)) {
     const a = compute(sanitize(c.design));
     const b = orig.compute(orig.sanitize(c.design));
     for (const k of ['ok', 'H', 'maxR', 'depth', 'brimVol', 'fillVol', 'clay', 'inRimR', 'inMaxR', 'inFloorR']) {

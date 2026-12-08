@@ -39,8 +39,9 @@ const shrinkK = () => 1 / (1 - Math.min(state.shrink, 60) / 100);
 const kPrimary = () => state.view === 'fired' ? 1 : shrinkK();
 const kGhost = () => state.view === 'fired' ? shrinkK() : 1;
 
+function maxHeight(pts) { let m = 0; for (const p of sampleOuter(pts, 24)) m = Math.max(m, p.y); return m; }
 function setHeight(h) {
-  const H = state.pts[state.pts.length - 1].y;
+  const H = maxHeight(state.pts);
   if (h <= 0 || H <= 0) return;
   const f = h / H;
   state.pts.forEach(p => { p.y *= f; p.hin.dy *= f; p.hout.dy *= f; });
@@ -69,7 +70,7 @@ function setInside(kind, target) {
     const cur = { rim: r.inRimR * 2, max: r.inMaxR * 2, floor: r.inFloorR * 2, depth: r.depth }[kind];
     const d = target - cur;
     if (Math.abs(d) < 1e-4) break;
-    if (kind === 'rim') rim.x = Math.max(0.3, rim.x + d / 2);
+    if (kind === 'rim') rim.x = Math.max(0, rim.x + d / 2);
     else if (kind === 'floor') base.x = Math.max(0.3, base.x + d / 2);
     else if (kind === 'max') setMaxRadius(r.maxR + d / 2);
     else if (kind === 'depth') setHeight(Math.max(state.floor + 0.2, r.H + d));
@@ -78,13 +79,10 @@ function setInside(kind, target) {
 
 function movePoint(i, x, y) {
   const pts = state.pts, n = pts.length, p = pts[i];
-  p.x = Math.max(0.3, x);
-  if (i === 0) p.y = 0;
-  else if (i === n - 1) p.y = Math.max(pts[n - 2].y + 0.2, y);
-  else {
-    const lo = pts[i - 1].y + 0.1, hi = pts[i + 1].y - 0.1;
-    p.y = lo < hi ? Math.min(Math.max(y, lo), hi) : (pts[i - 1].y + pts[i + 1].y) / 2;
-  }
+  // Points go anywhere above the base line; the rim may reach the axis to close the form.
+  // Only the base corner stays on the ground and away from the axis.
+  if (i === 0) { p.x = Math.max(0.3, x); p.y = 0; }
+  else { p.x = Math.max(0, x); p.y = Math.max(0, y); }
 }
 
 function moveHandle(i, side, x, y, breakSmooth) {
@@ -149,14 +147,12 @@ function addPointAt(x, y, tol) {
   }
   if (best.d <= tol) { splitSegment(best.i, best.t); return true; }
 
-  // away from the wall: insert by height and give the new point its own smooth handles
-  const H = pts[pts.length - 1].y;
-  if (y <= 0.1 || y >= H - 0.1) return false;
-  const i = pts.findIndex(p => p.y > y);
-  if (pts[i - 1].y > y - 0.1 || pts[i].y < y + 0.1) return false;
-  pts.splice(i, 0, { x: Math.max(0.3, x), y, type: 'smooth' });
-  autoHandle(pts, i);
-  selected = i;
+  // away from the wall: add it to the nearest stretch of wall, where you clicked
+  if (y < 0) return false;
+  splitSegment(best.i, best.t);
+  const p = pts[best.i + 1];
+  p.x = Math.max(0, x); p.y = y;
+  autoHandle(pts, best.i + 1);
   return true;
 }
 
@@ -164,7 +160,7 @@ function addPointInBiggestGap() {
   const pts = state.pts;
   if (pts.length - 2 >= MAX_WALL_POINTS) return;
   let best = 0, gap = -1;
-  for (let i = 0; i < pts.length - 1; i++) { const g = pts[i + 1].y - pts[i].y; if (g > gap) { gap = g; best = i; } }
+  for (let i = 0; i < pts.length - 1; i++) { const g = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y); if (g > gap) { gap = g; best = i; } }
   splitSegment(best, 0.5);
 }
 
@@ -226,7 +222,7 @@ function render() {
   // water to the fill line
   if (r.ok && r.cavFill.length > 1 && r.fillLevel > state.floor) {
     svg.append(el('path', { d: mirrored(r.cavFill, kp), fill: 'var(--water-fill)' }));
-    const top = r.cavFill[r.cavFill.length - 1];
+    const top = { x: r.fillLineR, y: r.fillLevel };
     svg.append(el('line', { x1: X(-top.x * kp), x2: X(top.x * kp), y1: Y(top.y * kp), y2: Y(top.y * kp), stroke: 'var(--water)', 'stroke-width': 1.5, 'stroke-dasharray': '5 4' }));
     svg.append(label(X(-top.x * kp) + 8, Y(top.y * kp) + 15, 'fill line', 'start', 'var(--water)'));
   }
@@ -245,7 +241,8 @@ function render() {
   // dimensions in the displayed state: outside, then inside in blue
   const rim = pts[pts.length - 1], base = pts[0];
   const topY = Y(Math.max(r.H * Math.max(kp, kg), ...pts.map(p => p.y + Math.max(0, p.hin.dy)).map(v => v * kp)));
-  hDim(X(-rim.x * kp), X(rim.x * kp), Math.min(topY, Y(r.H * kp)) - 16, `Ø ${fx(rim.x * 2 * kp)}`, r.ok && `in ${fx(r.inRimR * 2 * kp)}`);
+  const rimOnTop = rim.y >= r.H - 1e-6;
+  if (rim.x > 0.02) hDim(X(-rim.x * kp), X(rim.x * kp), rimOnTop ? Math.min(topY, Y(r.H * kp)) - 16 : Y(rim.y * kp) - 10, `Ø ${fx(rim.x * 2 * kp)}`, r.ok && !r.closed && `in ${fx(r.inRimR * 2 * kp)}`);
   hDim(X(-base.x * kp), X(base.x * kp), baseY + 20, `Ø ${fx(base.x * 2 * kp)}`, r.ok && `floor in ${fx(r.inFloorR * 2 * kp)}`, true);
   if (r.maxR - Math.max(rim.x, base.x) > 0.02) {
     hDim(X(-r.maxR * kp), X(r.maxR * kp), Y(r.maxY * kp), `Ø ${fx(r.maxR * 2 * kp)}`, r.ok && `in ${fx(r.inMaxR * 2 * kp)}`);
@@ -343,24 +340,26 @@ function renderPanel(r) {
   preset.value = [...preset.options].some(o => +o.value === state.trim && o.value !== 'custom') ? String(state.trim) : 'custom';
 
   const wallPts = pts.length - 2;
-  $('ptCount').textContent = `Wall points: ${wallPts} / ${MAX_WALL_POINTS}`;
+  $('palette').hidden = !editing;
+  $('ptCount').textContent = `${wallPts} / ${MAX_WALL_POINTS} points`;
   $('addPt').disabled = wallPts >= MAX_WALL_POINTS;
   $('delPt').disabled = !(selected > 0 && selected < pts.length - 1);
   $('editToggle').textContent = editing ? 'Done editing' : 'Edit shape';
 
   const hasSel = editing && selected >= 0 && selected < pts.length;
-  $('ptTools').hidden = !hasSel;
+  const isEnd = hasSel && (selected === 0 || selected === pts.length - 1);
+  const mode = hasSel ? pointMode(selected) : null;
+  $('ptInfo').textContent = '';
   if (hasSel) {
-    const p = pts[selected], isEnd = selected === 0 || selected === pts.length - 1;
+    const p = pts[selected];
     const name = selected === 0 ? 'Base' : selected === pts.length - 1 ? 'Rim' : `Point ${selected}`;
     $('ptInfo').textContent = `${name}: radius ${fx(p.x * kp)} · height ${fx(p.y * kp)} cm`;
-    const mode = pointMode(selected);
-    $('ptType').querySelectorAll('button').forEach(b => {
-      b.hidden = isEnd && b.dataset.v === 'sharp';
-      b.textContent = { smooth: isEnd ? 'Curved' : 'Smooth', sharp: 'Sharp', straight: 'Straight' }[b.dataset.v];
-      b.classList.toggle('on', isEnd ? (mode === 'straight') === (b.dataset.v === 'straight') : mode === b.dataset.v);
-    });
   }
+  $('ptType').querySelectorAll('button').forEach(b => {
+    b.disabled = !hasSel || (isEnd && b.dataset.v === 'sharp');
+    b.querySelector('span').textContent = { smooth: isEnd ? 'Curved' : 'Smooth', sharp: 'Sharp', straight: 'Straight' }[b.dataset.v];
+    b.classList.toggle('on', hasSel && (isEnd ? (mode === 'straight') === (b.dataset.v === 'straight') : mode === b.dataset.v));
+  });
 
   const k3 = kT ** 3;
   const fc = fired ? 'primary' : 'secondary', tc = fired ? 'secondary' : 'primary';
@@ -458,11 +457,11 @@ const bind = (id, apply) => $(id).addEventListener('input', e => {
 });
 const fromDisp = v => v / kPrimary();
 bind('f-h', v => v > 0.5 && setHeight(fromDisp(v)));
-bind('f-rim', v => v > 0.5 && (state.pts[state.pts.length - 1].x = fromDisp(v) / 2));
+bind('f-rim', v => v >= 0 && (state.pts[state.pts.length - 1].x = fromDisp(v) / 2));
 bind('f-max', v => v > 0.5 && setMaxRadius(fromDisp(v) / 2));
 bind('f-base', v => v > 0.5 && (state.pts[0].x = fromDisp(v) / 2));
 bind('f-depth', v => v > 0.1 && setInside('depth', fromDisp(v)));
-bind('f-rim-in', v => v > 0.1 && setInside('rim', fromDisp(v)));
+bind('f-rim-in', v => v >= 0 && setInside('rim', fromDisp(v)));
 bind('f-max-in', v => v > 0.1 && setInside('max', fromDisp(v)));
 bind('f-floor-in', v => v > 0.1 && setInside('floor', fromDisp(v)));
 bind('f-wall', v => v > 0 && (state.wall = fromDisp(v) / 10));

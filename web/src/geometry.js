@@ -162,17 +162,18 @@ function innerProfile(outer, wall, floor) {
   return [start, ...rest.map(p => ({ x: p.x, y: p.y }))];
 }
 
-// Inner wall clipped at a liquid level.
-function cavityChain(inner, level) {
-  const out = [inner[0]];
-  for (let i = 1; i < inner.length; i++) {
-    const a = inner[i - 1], b = inner[i];
-    if (b.y >= level) {
-      const w = b.y === a.y ? 0 : (level - a.y) / (b.y - a.y);
+// The part of a closed loop at or below a liquid level (Sutherland–Hodgman against one line).
+// Works for any simple loop: pieces joined along the level line add no volume.
+export function clipBelow(loop, level) {
+  const out = [];
+  for (let i = 0; i < loop.length; i++) {
+    const a = loop[i], b = loop[(i + 1) % loop.length];
+    const ain = a.y <= level, bin = b.y <= level;
+    if (ain) out.push(a);
+    if (ain !== bin) {
+      const w = (level - a.y) / (b.y - a.y);
       out.push({ x: a.x + (b.x - a.x) * w, y: level });
-      return out;
     }
-    out.push(b);
   }
   return out;
 }
@@ -187,9 +188,12 @@ export function loopVolume(loop) {
   return Math.abs(v) * Math.PI / 3;
 }
 
+// The profile can go anywhere: the rim may sit below the shoulder or reach the axis to close
+// the form. Capacity is the cavity below the rim's inner edge (or all of it, when closed).
 export function compute(s) {
   const outer = sampleOuter(s.pts);
-  const H = s.pts[s.pts.length - 1].y;
+  let H = 0;
+  for (const p of outer) H = Math.max(H, p.y);
   const res = { outer, H, warn: [] };
   let mr = { r: 0, y: 0 };
   for (const p of outer) if (p.x > mr.r) mr = { r: p.x, y: p.y };
@@ -199,19 +203,25 @@ export function compute(s) {
   res.inner = inner;
   if (inner.length < 2) {
     res.warn.push('The floor is thicker than the pot is tall.');
-    Object.assign(res, { ok: false, clay: loopVolume([{ x: 0, y: 0 }, ...outer, { x: 0, y: H }]), brimVol: 0, fillVol: 0, depth: 0, inRimR: 0, inMaxR: 0, inMaxY: 0, inFloorR: 0 });
+    Object.assign(res, { ok: false, clay: loopVolume([{ x: 0, y: 0 }, ...outer, { x: 0, y: outer[outer.length - 1].y }]), brimVol: 0, fillVol: 0, depth: 0, inRimR: 0, inMaxR: 0, inMaxY: 0, inFloorR: 0, closed: false });
     return res;
   }
   res.ok = true;
   const end = inner[inner.length - 1];
-  res.brim = Math.min(H, end.y);
+  res.closed = end.x <= 1e-3;
+  let top = -Infinity;
+  for (const p of inner) top = Math.max(top, p.y);
+  const rimY = outer[outer.length - 1].y;
+  res.brim = res.closed ? top : Math.min(rimY, end.y);
   res.depth = res.brim - s.floor;
   res.fillLevel = Math.max(s.floor, res.brim - s.fill);
-  res.cavBrim = cavityChain(inner, res.brim);
-  res.cavFill = cavityChain(inner, res.fillLevel);
-  const axisLoop = c => [{ x: 0, y: s.floor }, ...c, { x: 0, y: c[c.length - 1].y }];
-  res.brimVol = loopVolume(axisLoop(res.cavBrim));
-  res.fillVol = res.fillLevel > s.floor ? loopVolume(axisLoop(res.cavFill)) : 0;
+  const cavity = [{ x: 0, y: s.floor }, ...inner, { x: 0, y: end.y }];
+  res.cavBrim = clipBelow(cavity, res.brim);
+  res.cavFill = clipBelow(cavity, res.fillLevel);
+  res.brimVol = loopVolume(res.cavBrim);
+  res.fillVol = res.fillLevel > s.floor ? loopVolume(res.cavFill) : 0;
+  res.fillLineR = 0;
+  for (const p of res.cavFill) if (Math.abs(p.y - res.fillLevel) < 1e-9) res.fillLineR = Math.max(res.fillLineR, p.x);
   res.clayChain = [...outer, ...inner.slice().reverse()];
   res.clay = loopVolume([{ x: 0, y: 0 }, ...res.clayChain, { x: 0, y: s.floor }]);
 
@@ -221,7 +231,12 @@ export function compute(s) {
   for (const p of res.cavBrim) if (p.x > im.r) im = { r: p.x, y: p.y };
   res.inMaxR = im.r; res.inMaxY = im.y;
 
-  if (inner.some(p => p.x <= 1e-3)) res.warn.push('The walls meet in the middle: the wall is too thick for this form.');
+  // Touching the axis is fine where the form closes at the rim, not anywhere else.
+  let lastOff = inner.length - 1;
+  while (lastOff >= 0 && inner[lastOff].x <= 1e-3) lastOff--;
+  if (inner.slice(0, Math.max(lastOff, 0)).some(p => p.x <= 1e-3)) {
+    res.warn.push('The walls meet in the middle: the wall is too thick for this form.');
+  }
   return res;
 }
 

@@ -28,6 +28,8 @@ export const cases = [
     pts: [{ x: 3.6, y: 0 }, { x: 4.6, y: 4 }, { x: 4.1, y: 9 }, { x: 4.4, y: 11 }] } },
   { label: 'walls meet in the middle', design: { ...base, wall: 4 } },
   { label: 'floor thicker than pot', design: { ...base, floor: 12 } },
+  { label: 'closed form', freeForm: true, design: { ...base, name: 'Closed form', pts: pts([[3, 0], [6, 5], [5, 11], [0, 12]]) } },
+  { label: 'rim curls in below the shoulder', freeForm: true, design: { ...base, name: 'Curled rim', pts: pts([[3.5, 0], [6, 6], [4.5, 10.5], [3, 8.5]]) } },
 ];
 
 export function results(design) {
