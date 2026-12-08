@@ -149,7 +149,7 @@ private struct EditorContent: View {
             Button { showSizes = true } label: { Label("Sizes", systemImage: "ruler") }
               .buttonStyle(.bordered)
               .popover(isPresented: $showSizes) {
-                sizesTable(r, kT).presentationCompactAdaptation(.popover)
+                sizesTable(r, kT).foregroundStyle(.primary).presentationCompactAdaptation(.popover)
               }
             Button(ed.editing ? "Done editing" : "Edit shape") {
               ed.editing.toggle()
@@ -325,8 +325,8 @@ private struct EditorContent: View {
       HStack {
         Text("outside ") + Text("/ inside").foregroundStyle(Color.water)
         Spacer()
-        Text("Fired").frame(width: 100, alignment: .trailing).fontWeight(ed.fired ? .semibold : .regular)
-        Text("Thrown").frame(width: 100, alignment: .trailing).fontWeight(ed.fired ? .regular : .semibold)
+        Text("Fired").lineLimit(1).frame(width: 116, alignment: .trailing).fontWeight(ed.fired ? .semibold : .regular)
+        Text("Thrown").lineLimit(1).frame(width: 116, alignment: .trailing).fontWeight(ed.fired ? .regular : .semibold)
       }
       .font(.caption.smallCaps()).foregroundStyle(.secondary)
       Divider()
@@ -342,7 +342,7 @@ private struct EditorContent: View {
     }
     .font(.subheadline).monospacedDigit()
     .padding(16)
-    .frame(width: 340)
+    .frame(width: 380)
   }
 
   private func tile(_ label: String, _ value: String, _ sub: String) -> some View {
@@ -363,8 +363,8 @@ private struct EditorContent: View {
     return HStack {
       Text(name).foregroundStyle(.secondary)
       Spacer()
-      cell(1).frame(width: 100, alignment: .trailing).fontWeight(ed.fired ? .semibold : .regular)
-      cell(kT).frame(width: 100, alignment: .trailing).fontWeight(ed.fired ? .regular : .semibold)
+      cell(1).lineLimit(1).frame(width: 116, alignment: .trailing).fontWeight(ed.fired ? .semibold : .regular)
+      cell(kT).lineLimit(1).frame(width: 116, alignment: .trailing).fontWeight(ed.fired ? .regular : .semibold)
     }
   }
 
@@ -372,8 +372,8 @@ private struct EditorContent: View {
     HStack {
       Text(name).foregroundStyle(.secondary)
       Spacer()
-      Text(fired).frame(width: 100, alignment: .trailing).fontWeight(ed.fired ? .semibold : .regular)
-      Text(thrown).frame(width: 100, alignment: .trailing).fontWeight(ed.fired ? .regular : .semibold)
+      Text(fired).lineLimit(1).frame(width: 116, alignment: .trailing).fontWeight(ed.fired ? .semibold : .regular)
+      Text(thrown).lineLimit(1).frame(width: 116, alignment: .trailing).fontWeight(ed.fired ? .regular : .semibold)
     }
   }
 
