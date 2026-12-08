@@ -153,11 +153,13 @@ private struct EditorContent: View {
           }
           .font(.caption).foregroundStyle(.secondary)
 
+          // Edge to edge: cancels the scroll content's padding.
           ProfileCanvas(ed: ed, onCommit: commit)
-            .frame(height: 400)
-            .background(RoundedRectangle(cornerRadius: 12).fill(Color(.secondarySystemBackground).opacity(0.5)))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(alignment: .topLeading) { if ed.editing { toolPalette.padding(8) } }
+            .frame(height: 540)
+            .background(Color(.secondarySystemBackground).opacity(0.5))
+            .clipped()
+            .overlay(alignment: .topLeading) { if ed.editing { toolPalette.padding(.horizontal, 16).padding(.top, 8) } }
+            .padding(.horizontal, -16)
 
           if ed.editing { pointInfo }
         }

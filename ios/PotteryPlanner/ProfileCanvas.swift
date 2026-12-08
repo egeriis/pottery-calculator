@@ -41,7 +41,7 @@ struct ProfileCanvas: View {
     }
     R *= kT; Ht *= kT
     // room for the depth label at the side, and for the tools palette along the top while editing
-    let padX = 80.0, padT = editing ? 72.0 : 40.0, padB = 40.0
+    let padX = 62.0, padT = editing ? 72.0 : 40.0, padB = 40.0
     let w = Double(size.width), h = Double(size.height)
     let s = max(1, min((w - 2 * padX) / (2 * max(R, 0.1)), (h - padT - padB) / max(Ht, 0.1)))
     return Fit(s: s, cx: w / 2, baseY: padT + Ht * s + (h - padT - padB - Ht * s) / 2)
@@ -167,7 +167,7 @@ struct ProfileCanvas: View {
     }
     vDim(&ctx, X(r.maxR * kT) + 18, CGFloat(fit.baseY), Y(r.H * kp), Format.fx(r.H * kp), color: ink, leading: true)
     if r.ok {
-      vDim(&ctx, X(-r.maxR * kT) - 18, Y(ed.design.floor * kp), Y(r.brim * kp), "depth \(Format.fx(r.depth * kp))", color: .water, leading: false)
+      vDim(&ctx, X(-r.maxR * kT) - 18, Y(ed.design.floor * kp), Y(r.brim * kp), "depth\n\(Format.fx(r.depth * kp))", color: .water, leading: false)
     }
 
     // handles and anchors, trim outline first so the wall's points sit on top
