@@ -30,7 +30,7 @@ final class EditorModel {
 
   func select(_ line: Design.Line, _ i: Int) { selLine = line; selected = i }
   /// The outline the selection is on.
-  var selAnchors: [Anchor] { design.anchors(selLine) }
+  var selAnchors: [PotteryKit.Anchor] { design.anchors(selLine) }
 }
 
 struct EditorView: View {
