@@ -258,14 +258,14 @@ private struct EditorContent: View {
       .disabled(!enabled).opacity(enabled ? 1 : 0.35)
       .accessibilityLabel(label)
     }
-    return VStack(spacing: 2) {
+    return HStack(spacing: 2) {
       tool("plus", "Add point", enabled: ed.design.canAddPoint) {
         if let j = ed.design.addPointInBiggestGap() { ed.selected = j; commit() }
       }
       tool("minus", "Remove point", enabled: hasSel && !isEnd, role: .destructive) {
         ed.design.removePoint(i); ed.selected = -1; commit()
       }
-      Divider().frame(width: 28).padding(.vertical, 3)
+      Divider().frame(height: 26).padding(.horizontal, 3)
       tool("point.topleft.down.to.point.bottomright.curvepath", isEnd ? "Curved" : "Smooth", on: mode == .smooth, enabled: hasSel) {
         ed.design.setPointMode(i, .smooth); commit()
       }
@@ -276,7 +276,7 @@ private struct EditorContent: View {
         ed.design.setPointMode(i, .straight); commit()
       }
       Text("\(n - 2)/\(Design.maxWallPoints)").font(.caption2).monospacedDigit().foregroundStyle(.secondary)
-        .padding(.top, 2).accessibilityLabel("\(n - 2) of \(Design.maxWallPoints) wall points")
+        .padding(.horizontal, 6).accessibilityLabel("\(n - 2) of \(Design.maxWallPoints) wall points")
     }
     .padding(4)
     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))

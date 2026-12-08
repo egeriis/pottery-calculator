@@ -40,7 +40,8 @@ struct ProfileCanvas: View {
       for h in [p.hin, p.hout] { R = max(R, p.x, p.x + h.dx); Ht = max(Ht, p.y + h.dy) }
     }
     R *= kT; Ht *= kT
-    let padX = 58.0, padT = 40.0, padB = 40.0
+    // room for the depth label at the side, and for the tools palette along the top while editing
+    let padX = 80.0, padT = ed.editing ? 72.0 : 40.0, padB = 40.0
     let w = Double(size.width), h = Double(size.height)
     let s = max(1, min((w - 2 * padX) / (2 * max(R, 0.1)), (h - padT - padB) / max(Ht, 0.1)))
     return Fit(s: s, cx: w / 2, baseY: padT + Ht * s + (h - padT - padB - Ht * s) / 2)
