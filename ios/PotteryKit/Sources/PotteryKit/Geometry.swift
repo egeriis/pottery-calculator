@@ -1,0 +1,243 @@
+import Foundation
+
+/// A point on a sampled profile. `corner` marks a sharp anchor.
+public struct P: Equatable, Sendable {
+  public var x: Double
+  public var y: Double
+  public var corner = false
+  public init(x: Double, y: Double, corner: Bool = false) { self.x = x; self.y = y; self.corner = corner }
+}
+
+public struct Results: Sendable {
+  public var outer: [P] = []
+  public var H = 0.0
+  public var maxR = 0.0, maxY = 0.0
+  public var ok = false
+  public var inner: [P] = []
+  public var brim = 0.0, depth = 0.0, fillLevel = 0.0
+  public var cavBrim: [P] = [], cavFill: [P] = []
+  public var brimVol = 0.0, fillVol = 0.0
+  public var clayChain: [P] = []
+  public var clay = 0.0
+  public var inRimR = 0.0, inFloorR = 0.0, inMaxR = 0.0, inMaxY = 0.0
+  public var warnings: [String] = []
+}
+
+/// A line-for-line port of web/src/geometry.js. Keep the two in step: the tests compare this
+/// with shared/fixtures/geometry.json, which the website generates.
+public enum Geometry {
+  // Handles for a smooth curve, pointing along the line between the neighbours.
+  public static func autoHandle(_ pts: inout [Anchor], _ i: Int) {
+    let p = pts[i]
+    if i == 0 {
+      let b = pts[i + 1]
+      pts[i].hin = .zero
+      pts[i].hout = Handle(dx: (b.x - p.x) / 3, dy: (b.y - p.y) / 3)
+      return
+    }
+    if i == pts.count - 1 {
+      let a = pts[i - 1]
+      pts[i].hout = .zero
+      pts[i].hin = Handle(dx: (a.x - p.x) / 3, dy: (a.y - p.y) / 3)
+      return
+    }
+    let a = pts[i - 1], b = pts[i + 1]
+    var tx = b.x - a.x, ty = b.y - a.y
+    let L = orOne(hypot(tx, ty)); tx /= L; ty /= L
+    let lo = hypot(b.x - p.x, b.y - p.y) / 3, li = hypot(p.x - a.x, p.y - a.y) / 3
+    pts[i].hout = Handle(dx: tx * lo, dy: ty * lo)
+    pts[i].hin = Handle(dx: -tx * li, dy: -ty * li)
+  }
+
+  public static func withAutoHandles(_ xy: [(Double, Double)]) -> [Anchor] {
+    var pts = xy.map { Anchor(x: $0.0, y: $0.1, type: .smooth) }
+    for i in pts.indices { autoHandle(&pts, i) }
+    return pts
+  }
+
+  public static func segCtrl(_ pts: [Anchor], _ i: Int) -> [P] {
+    let a = pts[i], b = pts[i + 1]
+    return [P(x: a.x, y: a.y), P(x: a.x + a.hout.dx, y: a.y + a.hout.dy), P(x: b.x + b.hin.dx, y: b.y + b.hin.dy), P(x: b.x, y: b.y)]
+  }
+
+  public static func bez(_ c: [P], _ t: Double) -> P {
+    let u = 1 - t, A = u * u * u, B = 3 * u * u * t, C = 3 * u * t * t, D = t * t * t
+    return P(x: A * c[0].x + B * c[1].x + C * c[2].x + D * c[3].x, y: A * c[0].y + B * c[1].y + C * c[2].y + D * c[3].y)
+  }
+
+  public static func sampleOuter(_ pts: [Anchor], per: Int = 48) -> [P] {
+    var out: [P] = []
+    for i in 0..<(pts.count - 1) {
+      let c = segCtrl(pts, i)
+      for j in 0..<per {
+        var q = bez(c, Double(j) / Double(per)); q.x = max(0, q.x)
+        if j == 0 && i > 0 && pts[i].type == .sharp { q.corner = true }
+        out.append(q)
+      }
+    }
+    let last = pts[pts.count - 1]
+    out.append(P(x: last.x, y: last.y))
+    return out
+  }
+
+  static func segIntersect(_ a: P, _ b: P, _ c: P, _ d: P) -> P? {
+    let rx = b.x - a.x, ry = b.y - a.y, sx = d.x - c.x, sy = d.y - c.y
+    let den = rx * sy - ry * sx
+    if abs(den) < 1e-12 { return nil }
+    let t = ((c.x - a.x) * sy - (c.y - a.y) * sx) / den
+    let u = ((c.x - a.x) * ry - (c.y - a.y) * rx) / den
+    return t > 0 && t < 1 && u > 0 && u < 1 ? P(x: a.x + rx * t, y: a.y + ry * t) : nil
+  }
+
+  // Cut out the little loops an offset curve makes where the wall bends tighter than its thickness.
+  static func removeLoops(_ p: [P], _ W: Int = 90) -> [P] {
+    var out: [P] = []
+    var i = 0
+    while i < p.count {
+      out.append(p[i])
+      if i + 1 >= p.count { break }
+      var cut = -1
+      var hit: P? = nil
+      var j = min(p.count - 2, i + W)
+      while j >= i + 2 {
+        if let x = segIntersect(p[i], p[i + 1], p[j], p[j + 1]) { cut = j; hit = x; break }
+        j -= 1
+      }
+      if cut >= 0, let hit { out.append(hit); i = cut + 1 } else { i += 1 }
+    }
+    return out
+  }
+
+  // JavaScript's `x || 1` for lengths: zero becomes one.
+  @inline(__always) static func orOne(_ v: Double) -> Double { v == 0 || v.isNaN ? 1 : v }
+
+  // Offset the outer wall inward by the wall thickness, measured perpendicular to the wall.
+  // Sharp corners get a mitred inner corner so the wall keeps its full thickness there.
+  static func offsetInward(_ poly: [P], _ t: Double) -> [P] {
+    let n = poly.count
+    var raw: [P] = []
+    func unit(_ a: P, _ b: P) -> (x: Double, y: Double) {
+      let x = b.x - a.x, y = b.y - a.y, L = orOne(hypot(x, y))
+      return (x / L, y / L)
+    }
+    for i in 0..<n {
+      let p = poly[i]
+      var q: P
+      if p.corner && i > 0 && i < n - 1 {
+        let t1 = unit(poly[i - 1], p), t2 = unit(p, poly[i + 1])
+        let n1 = (x: -t1.y, y: t1.x), n2 = (x: -t2.y, y: t2.x)
+        let mx = n1.x + n2.x, my = n1.y + n2.y
+        let d = 1 + n1.x * n2.x + n1.y * n2.y
+        var f = d > 1e-3 ? t / d : 0
+        if hypot(mx, my) * f > 4 * t { f = 4 * t / orOne(hypot(mx, my)) } // cap needle-sharp spikes
+        q = P(x: p.x + mx * f, y: p.y + my * f)
+      } else {
+        let tg = unit(poly[max(i - 1, 0)], poly[min(i + 1, n - 1)])
+        q = P(x: p.x - tg.y * t, y: p.y + tg.x * t)
+      }
+      q.x = max(0, q.x)
+      raw.append(q)
+    }
+    return removeLoops(raw)
+  }
+
+  // Inner wall from the top of the floor up to the inside of the rim.
+  static func innerProfile(_ outer: [P], _ wall: Double, _ floor: Double) -> [P] {
+    let inn = offsetInward(outer, wall)
+    guard let i = inn.firstIndex(where: { $0.y >= floor }) else { return [] }
+    let start: P
+    if i == 0 {
+      let a = inn[0], b = inn.count > 1 ? inn[1] : inn[0]
+      let dx = b.x - a.x, dy = b.y - a.y
+      start = dy > 1e-6 ? P(x: max(0, a.x - dx * (a.y - floor) / dy), y: floor) : P(x: a.x, y: floor)
+    } else {
+      let a = inn[i - 1], b = inn[i], w = (floor - a.y) / (b.y - a.y)
+      start = P(x: a.x + (b.x - a.x) * w, y: floor)
+    }
+    let rest = inn[i...].filter { !($0.x == start.x && $0.y == start.y) }
+    return [start] + rest.map { P(x: $0.x, y: $0.y) }
+  }
+
+  // Inner wall clipped at a liquid level.
+  static func cavityChain(_ inner: [P], _ level: Double) -> [P] {
+    var out = [inner[0]]
+    for i in 1..<max(inner.count, 1) {
+      let a = inner[i - 1], b = inner[i]
+      if b.y >= level {
+        let w = b.y == a.y ? 0 : (level - a.y) / (b.y - a.y)
+        out.append(P(x: a.x + (b.x - a.x) * w, y: level))
+        return out
+      }
+      out.append(b)
+    }
+    return out
+  }
+
+  // Volume of revolution about the vertical axis for a closed profile loop: ∮ πx² dy.
+  public static func loopVolume(_ loop: [P]) -> Double {
+    var v = 0.0
+    for i in 0..<loop.count {
+      let a = loop[i], b = loop[(i + 1) % loop.count]
+      v += (b.y - a.y) * (a.x * a.x + a.x * b.x + b.x * b.x)
+    }
+    return abs(v) * Double.pi / 3
+  }
+
+  public static func compute(_ s: Design) -> Results {
+    var res = Results()
+    let outer = sampleOuter(s.pts)
+    let H = s.pts[s.pts.count - 1].y
+    res.outer = outer; res.H = H
+    var mr = (r: 0.0, y: 0.0)
+    for p in outer where p.x > mr.r { mr = (p.x, p.y) }
+    res.maxR = mr.r; res.maxY = mr.y
+
+    let inner = s.floor < H ? innerProfile(outer, s.wall, s.floor) : []
+    res.inner = inner
+    if inner.count < 2 {
+      res.warnings.append("The floor is thicker than the pot is tall.")
+      res.ok = false
+      res.clay = loopVolume([P(x: 0, y: 0)] + outer + [P(x: 0, y: H)])
+      return res
+    }
+    res.ok = true
+    let end = inner[inner.count - 1]
+    res.brim = min(H, end.y)
+    res.depth = res.brim - s.floor
+    res.fillLevel = max(s.floor, res.brim - s.fill)
+    res.cavBrim = cavityChain(inner, res.brim)
+    res.cavFill = cavityChain(inner, res.fillLevel)
+    func axisLoop(_ c: [P]) -> [P] { [P(x: 0, y: s.floor)] + c + [P(x: 0, y: c[c.count - 1].y)] }
+    res.brimVol = loopVolume(axisLoop(res.cavBrim))
+    res.fillVol = res.fillLevel > s.floor ? loopVolume(axisLoop(res.cavFill)) : 0
+    res.clayChain = outer + inner.reversed()
+    res.clay = loopVolume([P(x: 0, y: 0)] + res.clayChain + [P(x: 0, y: s.floor)])
+
+    res.inRimR = end.x
+    res.inFloorR = inner[0].x
+    var im = (r: 0.0, y: 0.0)
+    for p in res.cavBrim where p.x > im.r { im = (p.x, p.y) }
+    res.inMaxR = im.r; res.inMaxY = im.y
+
+    if inner.contains(where: { $0.x <= 1e-3 }) {
+      res.warnings.append("The walls meet in the middle: the wall is too thick for this form.")
+    }
+    return res
+  }
+
+  /// 1 / (1 − shrinkage): multiply fired sizes by this to get thrown sizes.
+  public static func shrinkFactor(_ s: Design) -> Double { 1 / (1 - min(s.shrink, 60) / 100) }
+
+  public static func maxRadius(_ pts: [Anchor]) -> Double {
+    var m = 0.0
+    for p in sampleOuter(pts, per: 24) { m = max(m, p.x) }
+    return m
+  }
+
+  /// Raw clay in grams: in the pot, and with the trimming allowance; and the wet clay volume in cm³.
+  public static func rawClay(_ s: Design, _ r: Results) -> (inPot: Double, total: Double, wetVolume: Double) {
+    let k3 = pow(shrinkFactor(s), 3)
+    let wet = r.clay * k3 * s.density
+    return (wet, wet * (1 + s.trim / 100), r.clay * k3)
+  }
+}

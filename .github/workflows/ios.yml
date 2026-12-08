@@ -1,0 +1,25 @@
+name: iPhone app
+
+# macOS minutes cost more, so this only runs when the iPhone app changes.
+on:
+  pull_request:
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build for the simulator
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - name: Generate and build
+        working-directory: ios
+        run: |
+          set -o pipefail
+          cp Config/Secrets.example.xcconfig Config/Secrets.xcconfig
+          xcodegen
+          xcodebuild -project PotteryPlanner.xcodeproj -scheme PotteryPlanner \
+            -destination 'generic/platform=iOS Simulator' \
+            -skipPackagePluginValidation -skipMacroValidation \
+            CODE_SIGNING_ALLOWED=NO -quiet build

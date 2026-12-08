@@ -11,3 +11,5 @@ DerivedData/
 *.xcworkspace/xcuserdata/
 ios/PotteryPlanner.xcodeproj/
 ios/Config/Secrets.xcconfig
+ios/PotteryPlanner/Info.plist
+ios/PotteryPlanner/PotteryPlanner.entitlements

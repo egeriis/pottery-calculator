@@ -1,0 +1,59 @@
+import XCTest
+@testable import PotteryKit
+
+/// Checks the Swift calculator against shared/fixtures/geometry.json, which the website
+/// generates from web/src/geometry.js. Both apps must give the same numbers.
+final class GeometryTests: XCTestCase {
+  static let fixturesURL = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent().deletingLastPathComponent()
+    .appendingPathComponent("shared/fixtures/geometry.json")
+
+  func testMatchesWebsite() throws {
+    let data = try Data(contentsOf: Self.fixturesURL)
+    let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    let cases = try XCTUnwrap(root["cases"] as? [[String: Any]])
+    XCTAssertGreaterThanOrEqual(cases.count, 10)
+    for c in cases {
+      let label = c["label"] as? String ?? "?"
+      let design = try XCTUnwrap(Design.sanitize(c["design"]), label)
+      let exp = try XCTUnwrap(c["expected"] as? [String: Any], label)
+      let r = Geometry.compute(design)
+      let clay = Geometry.rawClay(design, r)
+      XCTAssertEqual(r.ok, exp["ok"] as? Bool, label)
+      XCTAssertEqual(Double(r.warnings.count), Self.number(exp["warnings"]), label)
+      let actual: [String: Double] = [
+        "H": r.H, "maxR": r.maxR, "maxY": r.maxY, "depth": r.depth,
+        "inRimR": r.inRimR, "inMaxR": r.inMaxR, "inFloorR": r.inFloorR,
+        "brimVol": r.brimVol, "fillVol": r.fillVol, "clay": r.clay,
+        "rawClayInPot": clay.inPot, "rawClayTotal": clay.total,
+      ]
+      for (k, v) in actual {
+        let e = try XCTUnwrap(Self.number(exp[k]), "\(label): \(k) missing")
+        XCTAssertEqual(v, e, accuracy: max(1e-9, abs(e) * 1e-9), "\(label): \(k)")
+      }
+    }
+  }
+
+  static func number(_ v: Any?) -> Double? {
+    switch v {
+    case let d as Double: return d
+    case let i as Int: return Double(i)
+    case let n as NSNumber: return n.doubleValue
+    default: return nil
+    }
+  }
+
+  func testPotFileRoundTrip() throws {
+    let d = Design.default
+    let json = try PotFile(d).json()
+    XCTAssertEqual(Design.fromJSON(json), d)
+  }
+
+  func testOldFilesGetHandles() {
+    let d = Design.sanitize(["name": "Old", "pts": [["x": 3, "y": 1], ["x": 4, "y": 8]]] as [String: Any])
+    XCTAssertEqual(d?.pts[0].y, 0)
+    XCTAssertNotEqual(d?.pts[0].hout, .zero)
+    XCTAssertNil(Design.sanitize(["pts": [["x": 3, "y": 0]]] as [String: Any]))
+  }
+}

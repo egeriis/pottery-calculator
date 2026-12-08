@@ -59,3 +59,22 @@ In [Apple Developer → Certificates, Identifiers & Profiles](https://developer.
    enter the Services ID **first**, then the bundle ID, comma separated:
    `me.egeriis.PotteryPlanner.web,me.egeriis.PotteryPlanner`. Paste the secret from step 4 in
    **Secret Key**. Save.
+
+## 4. iPhone app
+
+1. Install [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`.
+2. In `ios/Config/`, copy `Secrets.example.xcconfig` to `Secrets.xcconfig` and fill in
+   `SUPABASE_HOST` (just `xxxx.supabase.co`, no `https://`) and `SUPABASE_PUBLISHABLE_KEY`.
+   This file isn't committed.
+3. Run `xcodegen` in `ios/`, then open `PotteryPlanner.xcodeproj`. Run `xcodegen` again
+   whenever you pull changes that add files.
+4. Select the **PotteryPlanner** target → **Signing & Capabilities**, pick your team, and check the
+   bundle ID matches the App ID from step 3.1. **Sign in with Apple** is already listed there.
+5. Plug in your iPhone (or pick it over Wi-Fi), choose it as the run destination and press Run.
+   The first time, allow the developer profile on the phone under
+   **Settings → General → VPN & Device Management**.
+
+For TestFlight later: **Product → Archive → Distribute App → TestFlight & App Store**.
+
+The app keeps the library on the phone, so it works without signal in the studio. Changes sync
+when it's back online, when you open the app, and when you pull down on the library.

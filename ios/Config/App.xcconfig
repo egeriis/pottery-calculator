@@ -1,0 +1,3 @@
+// Supabase settings come from Secrets.xcconfig, which isn't committed.
+// Copy Secrets.example.xcconfig to Secrets.xcconfig and fill it in.
+#include? "Secrets.xcconfig"

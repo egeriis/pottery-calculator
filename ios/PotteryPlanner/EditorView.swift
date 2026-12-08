@@ -1,0 +1,370 @@
+import PotteryKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// The open design and how it's shown.
+@Observable
+@MainActor
+final class EditorModel {
+  var design: Design { didSet { cached = nil } }
+  var selected = -1
+  var editing = false
+  var dragging = false
+  var fired = true
+  @ObservationIgnored private var cached: Results?
+
+  init(design: Design) { self.design = design }
+
+  var results: Results {
+    if let cached { return cached }
+    let r = Geometry.compute(design)
+    cached = r
+    return r
+  }
+  var kThrown: Double { Geometry.shrinkFactor(design) }
+  /// Scale from stored (fired) sizes to the sizes being shown.
+  var k: Double { fired ? 1 : kThrown }
+  var kGhost: Double { fired ? kThrown : 1 }
+}
+
+struct EditorView: View {
+  let id: UUID
+  @Environment(AppModel.self) private var model
+  @Environment(\.dismiss) private var dismiss
+  @AppStorage("volUnit") private var volUnit = VolumeUnit.ml
+  @AppStorage("wUnit") private var wUnit = WeightUnit.g
+  @AppStorage("view") private var viewMode = "fired"
+  @State private var ed: EditorModel?
+
+  init(id: UUID) { self.id = id }
+
+  var body: some View {
+    Group {
+      if let ed { EditorContent(ed: ed, volUnit: volUnit, wUnit: wUnit, commit: commit) }
+      else { ProgressView() }
+    }
+    .navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      if let ed {
+        ToolbarItem(placement: .principal) {
+          Picker("View", selection: Binding(get: { ed.fired }, set: { ed.fired = $0; viewMode = $0 ? "fired" : "thrown" })) {
+            Text("Fired").tag(true); Text("Thrown").tag(false)
+          }
+          .pickerStyle(.segmented).frame(width: 170)
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+          ShareLink(item: PotExport(design: ed.design), preview: SharePreview(ed.design.name)) {
+            Image(systemName: "square.and.arrow.up")
+          }
+          .accessibilityLabel("Export .pot.json")
+        }
+      }
+      ToolbarItemGroup(placement: .keyboard) {
+        Spacer()
+        Button("Done") { hideKeyboard() }
+      }
+    }
+    .onAppear {
+      guard ed == nil, let d = model.design(id) else { return }
+      let m = EditorModel(design: d)
+      m.fired = viewMode != "thrown"
+      ed = m
+    }
+    .onChange(of: model.remoteRevision) {
+      // a change from another device: show it, unless a finger is on the canvas
+      guard let ed, !ed.dragging else { return }
+      guard let d = model.design(id) else { dismiss(); return }
+      if d != ed.design {
+        ed.design = d
+        if ed.selected >= d.pts.count { ed.selected = -1 }
+      }
+    }
+  }
+
+  private func commit() {
+    guard let ed else { return }
+    model.update(id, ed.design)
+  }
+}
+
+private func hideKeyboard() {
+  UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+}
+
+private struct EditorContent: View {
+  @Bindable var ed: EditorModel
+  let volUnit: VolumeUnit
+  let wUnit: WeightUnit
+  let commit: () -> Void
+
+  private static let trimPresets: [(Double, String)] = [
+    (0, "None"), (10, "Mug or cylinder · 10%"), (25, "Casserole · 25%"), (50, "Tall jar or vase · 50%"),
+    (60, "Bowl · 60%"), (75, "Plate · 75%"), (90, "Teapot with lid and spout · 90%"),
+  ]
+
+  var body: some View {
+    let r = ed.results
+    let kT = ed.kThrown, kp = ed.k
+    let clay = Geometry.rawClay(ed.design, r)
+    ScrollView {
+      VStack(alignment: .leading, spacing: 16) {
+        TextField("Name", text: Binding(get: { ed.design.name }, set: { ed.design.name = $0 }))
+          .font(.title2.weight(.semibold))
+          .submitLabel(.done)
+          .onSubmit(commit)
+          .onChange(of: ed.design.name) { commit() }
+
+        // Results
+        HStack(spacing: 12) {
+          tile("Capacity, fired", Format.volume(r.brimVol, volUnit), "\(Format.volume(r.fillVol, volUnit)) to fill line")
+          tile("Raw clay", Format.weight(clay.total, wUnit),
+               ed.design.trim > 0 ? "\(Format.weight(clay.inPot, wUnit)) in the pot + \(Format.fx(ed.design.trim, 0))% trimming"
+                                  : "\(Format.volume(clay.wetVolume, volUnit)) of wet clay")
+        }
+        ForEach(r.warnings, id: \.self) { Text($0).font(.footnote).foregroundStyle(.red) }
+
+        // Canvas
+        VStack(spacing: 8) {
+          HStack {
+            Label { Text(ed.fired ? "fired" : "thrown") } icon: { Rectangle().fill(Color.clay).frame(width: 18, height: 2) }
+            Label { Text(ed.fired ? "thrown" : "fired") } icon: {
+              Rectangle().stroke(style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])).foregroundStyle(.gray).frame(width: 18, height: 1)
+            }
+            Spacer()
+            Button(ed.editing ? "Done editing" : "Edit shape") {
+              ed.editing.toggle()
+              if !ed.editing { ed.selected = -1 }
+            }
+            .buttonStyle(.bordered)
+          }
+          .font(.caption).foregroundStyle(.secondary)
+
+          ProfileCanvas(ed: ed, onCommit: commit)
+            .frame(height: 400)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Color(.secondarySystemBackground).opacity(0.5)))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+
+          if ed.editing { pointTools }
+        }
+
+        // Fired / thrown table
+        VStack(spacing: 6) {
+          HStack {
+            Text("outside ") + Text("/ inside").foregroundStyle(Color.water)
+            Spacer()
+            Text("Fired").frame(width: 100, alignment: .trailing).fontWeight(ed.fired ? .semibold : .regular)
+            Text("Thrown").frame(width: 100, alignment: .trailing).fontWeight(ed.fired ? .regular : .semibold)
+          }
+          .font(.caption.smallCaps()).foregroundStyle(.secondary)
+          Divider()
+          let rim = ed.design.pts.last!, base = ed.design.pts[0]
+          tableRow("Height / depth", r.H, r.depth, r.ok, kT)
+          tableRow("Rim Ø", rim.x * 2, r.inRimR * 2, r.ok, kT)
+          tableRow("Widest Ø", r.maxR * 2, r.inMaxR * 2, r.ok, kT)
+          tableRow("Base / floor Ø", base.x * 2, r.inFloorR * 2, r.ok, kT)
+          Divider()
+          simpleRow("Wall", "\(Format.fx(ed.design.wall * 10)) mm", "\(Format.fx(ed.design.wall * 10 * kT)) mm")
+          simpleRow("Floor", "\(Format.fx(ed.design.floor * 10)) mm", "\(Format.fx(ed.design.floor * 10 * kT)) mm")
+          simpleRow("Capacity", Format.volume(r.brimVol, volUnit), Format.volume(r.brimVol * pow(kT, 3), volUnit))
+        }
+        .font(.subheadline).monospacedDigit()
+        .padding(12).background(RoundedRectangle(cornerRadius: 12).fill(Color(.secondarySystemBackground)))
+
+        // Form
+        section("Form", badge: ed.fired ? "fired sizes" : "thrown sizes") {
+          Grid(horizontalSpacing: 12, verticalSpacing: 10) {
+            GridRow {
+              Text("OUTSIDE").font(.caption2.weight(.semibold)).foregroundStyle(.secondary).gridColumnAlignment(.leading)
+              Text("INSIDE").font(.caption2.weight(.semibold)).foregroundStyle(Color.water).gridColumnAlignment(.leading)
+            }
+            GridRow {
+              NumberField(label: "Height", unit: "cm", value: r.H * kp) { v in guard v > 0.5 else { return }; ed.design.setHeight(v / kp); commit() }
+              NumberField(label: "Depth", unit: "cm", value: r.depth * kp, inside: true) { v in guard v > 0.1 else { return }; ed.design.setInside(.depth, v / kp); commit() }
+            }
+            GridRow {
+              NumberField(label: "Rim Ø", unit: "cm", value: ed.design.pts.last!.x * 2 * kp) { v in guard v > 0.5 else { return }; ed.design.setRimDiameter(v / kp); commit() }
+              NumberField(label: "Rim Ø", unit: "cm", value: r.inRimR * 2 * kp, inside: true) { v in guard v > 0.1 else { return }; ed.design.setInside(.rim, v / kp); commit() }
+            }
+            GridRow {
+              NumberField(label: "Widest Ø", unit: "cm", value: r.maxR * 2 * kp) { v in guard v > 0.5 else { return }; ed.design.setMaxRadius(v / kp / 2); commit() }
+              NumberField(label: "Widest Ø", unit: "cm", value: r.inMaxR * 2 * kp, inside: true) { v in guard v > 0.1 else { return }; ed.design.setInside(.max, v / kp); commit() }
+            }
+            GridRow {
+              NumberField(label: "Base Ø", unit: "cm", value: ed.design.pts[0].x * 2 * kp) { v in guard v > 0.5 else { return }; ed.design.setBaseDiameter(v / kp); commit() }
+              NumberField(label: "Floor Ø", unit: "cm", value: r.inFloorR * 2 * kp, inside: true) { v in guard v > 0.1 else { return }; ed.design.setInside(.floor, v / kp); commit() }
+            }
+            Divider().gridCellColumns(2)
+            GridRow {
+              NumberField(label: "Wall", unit: "mm", value: ed.design.wall * 10 * kp) { v in guard v > 0 else { return }; ed.design.wall = v / kp / 10; commit() }
+              NumberField(label: "Floor", unit: "mm", value: ed.design.floor * 10 * kp) { v in guard v > 0 else { return }; ed.design.floor = v / kp / 10; commit() }
+            }
+            GridRow {
+              NumberField(label: "Fill line below rim", unit: "cm", value: ed.design.fill * kp) { v in guard v >= 0 else { return }; ed.design.fill = v / kp; commit() }
+              Color.clear.frame(height: 1)
+            }
+          }
+        }
+
+        // Clay
+        section("Clay") {
+          Grid(horizontalSpacing: 12, verticalSpacing: 10) {
+            GridRow {
+              NumberField(label: "Shrinkage", unit: "%", value: ed.design.shrink) { v in guard v >= 0 && v < 50 else { return }; ed.design.shrink = v; commit() }
+              NumberField(label: "Wet clay density", unit: "g/cm³", value: ed.design.density, decimals: 2) { v in guard v > 0 else { return }; ed.design.density = v; commit() }
+            }
+            GridRow {
+              VStack(alignment: .leading, spacing: 3) {
+                Text("Trimming allowance").font(.caption).foregroundStyle(.secondary)
+                Menu {
+                  ForEach(Self.trimPresets, id: \.0) { p in
+                    Button(p.1) { ed.design.trim = p.0; commit() }
+                  }
+                } label: {
+                  HStack {
+                    Text(Self.trimPresets.first(where: { $0.0 == ed.design.trim })?.1 ?? "Custom").lineLimit(1)
+                    Spacer(); Image(systemName: "chevron.up.chevron.down").font(.caption)
+                  }
+                  .padding(8).frame(maxWidth: .infinity)
+                  .background(RoundedRectangle(cornerRadius: 8).fill(Color(.secondarySystemBackground)))
+                }
+              }
+              NumberField(label: "Extra clay", unit: "%", value: ed.design.trim, decimals: 0) { v in guard v >= 0 else { return }; ed.design.trim = v; commit() }
+            }
+          }
+          Text("Shrinkage is total linear shrinkage, wet to fired, applied the same way to every dimension. Raw clay weight is the thrown (wet) clay volume times the density, plus the trimming allowance. The presets cover clay trimmed away from thick bottoms and foot rings, and for teapots the lid and spout. Handles aren’t included.")
+            .font(.caption).foregroundStyle(.secondary)
+        }
+      }
+      .padding()
+    }
+    .scrollDismissesKeyboard(.interactively)
+  }
+
+  @ViewBuilder private var pointTools: some View {
+    let n = ed.design.pts.count
+    VStack(alignment: .leading, spacing: 8) {
+      if ed.selected >= 0 && ed.selected < n {
+        let i = ed.selected, isEnd = i == 0 || i == n - 1
+        let p = ed.design.pts[i]
+        Text("\(i == 0 ? "Base" : i == n - 1 ? "Rim" : "Point \(i)"): radius \(Format.fx(p.x * ed.k)) · height \(Format.fx(p.y * ed.k)) cm")
+          .font(.caption).monospacedDigit()
+        Picker("Point type", selection: Binding(
+          get: { isEnd && ed.design.pointMode(i) == .sharp ? .smooth : ed.design.pointMode(i) },
+          set: { ed.design.setPointMode(i, $0); commit() }
+        )) {
+          Text(isEnd ? "Curved" : "Smooth").tag(PointMode.smooth)
+          if !isEnd { Text("Sharp").tag(PointMode.sharp) }
+          Text("Straight").tag(PointMode.straight)
+        }
+        .pickerStyle(.segmented)
+      } else {
+        Text("Tap a point to select it, then drag it or its handles. Double-tap a point to switch smooth/sharp, or the wall to add a point.")
+          .font(.caption).foregroundStyle(.secondary)
+      }
+      HStack {
+        Text("Wall points: \(n - 2) / \(Design.maxWallPoints)").font(.caption).foregroundStyle(.secondary)
+        Spacer()
+        Button("Add point") { if let i = ed.design.addPointInBiggestGap() { ed.selected = i; commit() } }
+          .disabled(!ed.design.canAddPoint)
+        Button("Remove point", role: .destructive) { ed.design.removePoint(ed.selected); ed.selected = -1; commit() }
+          .disabled(!(ed.selected > 0 && ed.selected < n - 1))
+      }
+      .buttonStyle(.bordered).controlSize(.small)
+    }
+  }
+
+  private func tile(_ label: String, _ value: String, _ sub: String) -> some View {
+    VStack(alignment: .leading, spacing: 2) {
+      Text(label).font(.caption).foregroundStyle(.secondary)
+      Text(value).font(.title2.weight(.semibold)).monospacedDigit().minimumScaleFactor(0.6).lineLimit(1)
+      Text(sub).font(.caption).foregroundStyle(.secondary).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(12)
+    .background(RoundedRectangle(cornerRadius: 12).fill(Color(.secondarySystemBackground)))
+  }
+
+  private func tableRow(_ name: String, _ outside: Double, _ inside: Double, _ ok: Bool, _ kT: Double) -> some View {
+    func cell(_ k: Double) -> Text {
+      Text(Format.fx(outside * k)) + Text(" / \(ok ? Format.fx(inside * k) : "–")").foregroundStyle(Color.water) + Text(" cm").foregroundStyle(.secondary)
+    }
+    return HStack {
+      Text(name).foregroundStyle(.secondary)
+      Spacer()
+      cell(1).frame(width: 100, alignment: .trailing).fontWeight(ed.fired ? .semibold : .regular)
+      cell(kT).frame(width: 100, alignment: .trailing).fontWeight(ed.fired ? .regular : .semibold)
+    }
+  }
+
+  private func simpleRow(_ name: String, _ fired: String, _ thrown: String) -> some View {
+    HStack {
+      Text(name).foregroundStyle(.secondary)
+      Spacer()
+      Text(fired).frame(width: 100, alignment: .trailing).fontWeight(ed.fired ? .semibold : .regular)
+      Text(thrown).frame(width: 100, alignment: .trailing).fontWeight(ed.fired ? .regular : .semibold)
+    }
+  }
+
+  private func section<C: View>(_ title: String, badge: String? = nil, @ViewBuilder _ content: () -> C) -> some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(spacing: 6) {
+        Text(title.uppercased()).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+        if let badge { Text(badge).font(.caption).foregroundStyle(Color.clay) }
+      }
+      content()
+    }
+  }
+}
+
+/// A number input that shows a value and reports edits as you type, like the website.
+struct NumberField: View {
+  let label: String
+  let unit: String
+  let value: Double
+  var decimals = 1
+  var inside = false
+  let onChange: (Double) -> Void
+
+  @State private var text = ""
+  @FocusState private var focused: Bool
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 3) {
+      (Text(label + " ") + Text(unit).foregroundStyle(.tertiary)).font(.caption).foregroundStyle(.secondary)
+      TextField(label, text: $text)
+        .keyboardType(.decimalPad)
+        .focused($focused)
+        .monospacedDigit()
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color(.secondarySystemBackground)))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(inside ? Color.water.opacity(0.45) : .clear))
+        .onChange(of: text) {
+          guard focused, let v = Double(text.replacingOccurrences(of: ",", with: ".")), v.isFinite else { return }
+          onChange(v)
+        }
+    }
+    .frame(maxWidth: .infinity)
+    .onAppear { text = Format.fx(value, decimals) }
+    .onChange(of: value) { if !focused { text = Format.fx(value, decimals) } }
+    .onChange(of: focused) { if !focused { text = Format.fx(value, decimals) } }
+  }
+}
+
+/// Shares the design as a .pot.json file the website can open.
+struct PotExport: Transferable {
+  let design: Design
+
+  var filename: String {
+    let cleaned = design.name.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || " -_".unicodeScalars.contains($0) }
+    let base = String(String.UnicodeScalarView(cleaned)).trimmingCharacters(in: .whitespaces)
+    return (base.isEmpty ? "pot" : base) + ".pot.json"
+  }
+
+  static var transferRepresentation: some TransferRepresentation {
+    FileRepresentation(exportedContentType: .json) { e in
+      let url = FileManager.default.temporaryDirectory.appendingPathComponent(e.filename)
+      try PotFile(e.design).json().write(to: url, options: .atomic)
+      return SentTransferredFile(url)
+    }
+  }
+}
