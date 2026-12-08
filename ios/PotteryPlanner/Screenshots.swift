@@ -10,7 +10,7 @@ enum Screenshots {
     FileManager.default.temporaryDirectory.appendingPathComponent("screenshot-\(UUID().uuidString).json")
   }
 
-  static func seed(_ library: Library) {
+  @MainActor static func seed(_ library: Library) {
     func pot(_ name: String, _ p: [(Double, Double)]) -> Design {
       var d = Design.default
       d.name = name
