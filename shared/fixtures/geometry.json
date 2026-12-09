@@ -1221,6 +1221,129 @@
       }
     },
     {
+      "label": "rim folded in for a lid gallery",
+      "design": {
+        "name": "Gallery jar",
+        "shrink": 12,
+        "wall": 0.55,
+        "floor": 0.7,
+        "fill": 1,
+        "density": 1.9,
+        "trim": 10,
+        "pts": [
+          {
+            "x": 4.3,
+            "y": 0,
+            "type": "sharp",
+            "hin": {
+              "dx": 0,
+              "dy": 0
+            },
+            "hout": {
+              "dx": 0,
+              "dy": 0
+            }
+          },
+          {
+            "x": 5.7,
+            "y": 0,
+            "type": "sharp",
+            "hin": {
+              "dx": 0,
+              "dy": 0
+            },
+            "hout": {
+              "dx": 0,
+              "dy": 0
+            }
+          },
+          {
+            "x": 5.7,
+            "y": 0.65,
+            "type": "sharp",
+            "hin": {
+              "dx": 0,
+              "dy": 0
+            },
+            "hout": {
+              "dx": 0,
+              "dy": 0
+            }
+          },
+          {
+            "x": 5.7,
+            "y": 8.3,
+            "type": "sharp",
+            "hin": {
+              "dx": 0,
+              "dy": 0
+            },
+            "hout": {
+              "dx": 0,
+              "dy": 0
+            }
+          },
+          {
+            "x": 5.16,
+            "y": 8.3,
+            "type": "sharp",
+            "hin": {
+              "dx": 0,
+              "dy": 0
+            },
+            "hout": {
+              "dx": 0,
+              "dy": 0
+            }
+          },
+          {
+            "x": 5.16,
+            "y": 7.25,
+            "type": "sharp",
+            "hin": {
+              "dx": 0,
+              "dy": 0
+            },
+            "hout": {
+              "dx": 0,
+              "dy": 0
+            }
+          },
+          {
+            "x": 4.15,
+            "y": 7.25,
+            "type": "sharp",
+            "hin": {
+              "dx": 0,
+              "dy": 0
+            },
+            "hout": {
+              "dx": 0,
+              "dy": 0
+            }
+          }
+        ]
+      },
+      "expected": {
+        "ok": true,
+        "H": 8.300000000000002,
+        "maxR": 5.700000000000002,
+        "maxY": 0.2249068648726852,
+        "depth": 6,
+        "inRimR": 4.15,
+        "inMaxR": 5.160000330201334,
+        "inFloorR": 5.150000000000001,
+        "brimVol": 499.9373469290119,
+        "fillVol": 416.6144557741765,
+        "clay": 230.1973742583803,
+        "rawClayInPot": 641.8092175334023,
+        "rawClayTotal": 705.9901392867425,
+        "trimVol": 0,
+        "rawClayTrimmed": 64.18092175334023,
+        "warnings": 0
+      }
+    },
+    {
       "label": "rim curls in below the shoulder",
       "design": {
         "name": "Curled rim",

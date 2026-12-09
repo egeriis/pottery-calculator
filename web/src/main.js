@@ -1,5 +1,5 @@
 import './style.css';
-import { sanitize, compute, designTotals } from './geometry.js';
+import { sanitize, compute, designTotals, toPotFile } from './geometry.js';
 import { previewSvg } from './preview.js';
 import { createEditor } from './editor.js';
 import { createLibrary } from './library.js';
@@ -118,6 +118,7 @@ function renderLibrary() {
         <div class="lib-actions">
           <button class="link" data-act="rename" data-id="${rec.id}">Rename</button>
           <button class="link" data-act="dup" data-id="${rec.id}">Duplicate</button>
+          <button class="link" data-act="file" data-id="${rec.id}" title="Download the design as a .pot.json file">Download</button>
           <button class="link danger" data-act="del" data-id="${rec.id}">Delete</button>
         </div>
       </div>
@@ -136,7 +137,20 @@ $('libList').addEventListener('click', e => {
   if (b.dataset.act === 'rename') { renaming = id; renderLibrary(); }
   else if (b.dataset.act === 'dup') { library.duplicate(id); sync?.schedule(500); renderLibrary(); }
   else if (b.dataset.act === 'del') confirmRemove(id);
+  else if (b.dataset.act === 'file') downloadFile(id);
 });
+
+// The design as a .pot.json file, the same format the iPhone app shares and the database keeps.
+function downloadFile(id) {
+  const d = library.design(id);
+  if (!d) return;
+  const blob = new Blob([JSON.stringify(toPotFile(d), null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${(d.name || 'pot').replace(/[^\w\- ]+/g, '').trim() || 'pot'}.pot.json`;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
 
 function confirmRemove(id) {
   const rec = library.get(id);

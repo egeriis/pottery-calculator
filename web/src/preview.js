@@ -3,6 +3,7 @@
 import { designTotals } from './geometry.js';
 import { layerColor } from './colors.js';
 
+let maskSeq = 0;
 export function previewSvg(design, totals = designTotals(design)) {
   const shown = totals.layers.map((x, i) => ({ ...x, i, l: design.layers[i] })).filter(x => !x.l.hidden || x.i === 0);
   let R = 0.1, top = -Infinity, lo = Infinity;
@@ -16,11 +17,19 @@ export function previewSvg(design, totals = designTotals(design)) {
     return 'M' + c.map(p => pt(p.x, p.y)).join('L') + 'L' + c.slice().reverse().map(p => pt(-p.x, p.y)).join('L') + 'Z';
   };
   const sw = (0.012 * Math.max(2 * R, H)).toFixed(3);
+  // outlined only where the clay meets the outside, so overlapping wall bands (a rim folded
+  // in for a lid gallery) don't draw lines across the clay
+  const defs = [];
+  const section = (d, fill, stroke) => {
+    const id = `pv${++maskSeq}`;
+    defs.push(`<mask id="${id}" maskUnits="userSpaceOnUse" x="${-R - pad}" y="${-top - pad}" width="${2 * R + 2 * pad}" height="${H + 2 * pad}"><rect x="${-R - pad}" y="${-top - pad}" width="${2 * R + 2 * pad}" height="${H + 2 * pad}" fill="#fff"/><path d="${d}" fill="#000"/></mask>`);
+    return `<path d="${d}" ${fill}/><path d="${d}" fill="none" stroke="${stroke}" stroke-width="${2 * sw}" stroke-linejoin="round" mask="url(#${id})"/>`;
+  };
   const body = shown.map(({ r, i, l }) => {
     const chain = r.ok ? r.clayChain : r.outer;
-    if (i > 0) return `<path d="${mirrored(chain, l, r)}" fill="${layerColor(i)}" fill-opacity=".15" stroke="${layerColor(i)}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+    if (i > 0) return section(mirrored(chain, l, r), `fill="${layerColor(i)}" fill-opacity=".15"`, layerColor(i));
     const water = r.ok && !l.upsideDown && r.cavFill.length > 1 && r.fillLevel > l.floor ? `<path d="${mirrored(r.cavFill, l, r)}" fill="var(--water-fill)"/>` : '';
-    return `${water}<path d="${mirrored(chain, l, r)}" fill="var(--clay-fill)" stroke="${r.ok ? 'var(--clay)' : 'var(--warn)'}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+    return water + section(mirrored(chain, l, r), 'fill="var(--clay-fill)"', r.ok ? 'var(--clay)' : 'var(--warn)');
   });
-  return `<svg viewBox="${vb}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${body.join('')}</svg>`;
+  return `<svg viewBox="${vb}" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><defs>${defs.join('')}</defs>${body.join('')}</svg>`;
 }

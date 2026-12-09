@@ -135,7 +135,8 @@ export function designTotals(d) {
   const layers = d.layers.map(l => { const r = compute(l); return { r, clay: rawClay(l, r) }; });
   return {
     layers,
-    capacity: layers.reduce((a, x) => a + x.r.brimVol, 0),
+    // upside-down layers (lids and the like) hold nothing as they sit, so they don't add capacity
+    capacity: layers.reduce((a, x, i) => a + (d.layers[i].upsideDown ? 0 : x.r.brimVol), 0),
     clay: layers.reduce((a, x) => a + x.clay.total, 0),
   };
 }
@@ -283,6 +284,66 @@ export function signedLoopVolume(loop) {
 }
 export const loopVolume = loop => Math.abs(signedLoopVolume(loop));
 
+// Heights where two edges of a closed loop properly cross (not where neighbours meet).
+// A profile that folds back on itself, like a rim turned in to make a lid gallery, gives a
+// clay section whose wall bands overlap, and the loop crosses itself there.
+export function loopCrossings(loop) {
+  const n = loop.length, segs = [];
+  for (let i = 0; i < n; i++) {
+    const a = loop[i], b = loop[(i + 1) % n];
+    segs.push({ i, a, b, y0: Math.min(a.y, b.y), y1: Math.max(a.y, b.y) });
+  }
+  segs.sort((p, q) => p.y0 - q.y0 || p.i - q.i);
+  const ys = [];
+  for (let j = 0; j < n; j++) {
+    const s1 = segs[j];
+    for (let k = j + 1; k < n && segs[k].y0 <= s1.y1; k++) {
+      const s2 = segs[k], d = Math.abs(s1.i - s2.i);
+      if (d === 1 || d === n - 1) continue;
+      const rx = s1.b.x - s1.a.x, ry = s1.b.y - s1.a.y, sx = s2.b.x - s2.a.x, sy = s2.b.y - s2.a.y;
+      const den = rx * sy - ry * sx;
+      if (Math.abs(den) < 1e-12) continue;
+      const qx = s2.a.x - s1.a.x, qy = s2.a.y - s1.a.y;
+      const t = (qx * sy - qy * sx) / den, u = (qx * ry - qy * rx) / den;
+      if (t > 1e-9 && t < 1 - 1e-9 && u > 1e-9 && u < 1 - 1e-9) ys.push(s1.a.y + t * ry);
+    }
+  }
+  return ys;
+}
+
+// Volume of revolution of the region a closed loop encloses, counting overlaps once
+// (nonzero winding). Same as loopVolume for a loop that doesn't cross itself; for one that
+// does, it's worked out exactly slab by slab between the loop's corners and crossings.
+export function regionVolume(loop) {
+  const crossings = loopCrossings(loop);
+  if (!crossings.length) return loopVolume(loop);
+  const n = loop.length;
+  const ys = [...loop.map(p => p.y), ...crossings].sort((a, b) => a - b);
+  const xAt = (a, b, y) => a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y);
+  let v = 0;
+  for (let k = 0; k < ys.length - 1; k++) {
+    const y0 = ys[k], y1 = ys[k + 1];
+    if (y1 - y0 < 1e-12) continue;
+    const ym = (y0 + y1) / 2, hits = [];
+    for (let i = 0; i < n; i++) {
+      const a = loop[i], b = loop[(i + 1) % n];
+      if ((a.y <= ym) === (b.y <= ym)) continue;
+      hits.push({ xm: xAt(a, b, ym), x0: xAt(a, b, y0), x1: xAt(a, b, y1), w: b.y > a.y ? 1 : -1 });
+    }
+    hits.sort((p, q) => p.xm - q.xm);
+    let wind = 0;
+    for (let h = 0; h < hits.length - 1; h++) {
+      wind += hits[h].w;
+      if (wind === 0) continue;
+      const L = hits[h], R = hits[h + 1];
+      // x is linear across the slab, so Simpson's rule is exact for x²
+      const f = (xl, xr) => xr * xr - xl * xl;
+      v += (y1 - y0) / 6 * (f(L.x0, R.x0) + 4 * f(L.xm, R.xm) + f(L.x1, R.x1));
+    }
+  }
+  return Math.abs(v) * Math.PI;
+}
+
 // ---------- trim outline ----------
 // An optional second outline, drawn around the lower pot: the clay as thrown, before
 // trimming. It starts on the base line, outside the base corner, and ends on the outer
@@ -366,12 +427,12 @@ export function compute(s) {
   const cavity = [{ x: 0, y: s.floor }, ...inner, { x: 0, y: end.y }];
   res.cavBrim = clipBelow(cavity, res.brim);
   res.cavFill = clipBelow(cavity, res.fillLevel);
-  res.brimVol = loopVolume(res.cavBrim);
-  res.fillVol = res.fillLevel > s.floor ? loopVolume(res.cavFill) : 0;
+  res.brimVol = regionVolume(res.cavBrim);
+  res.fillVol = res.fillLevel > s.floor ? regionVolume(res.cavFill) : 0;
   res.fillLineR = 0;
   for (const p of res.cavFill) if (Math.abs(p.y - res.fillLevel) < 1e-9) res.fillLineR = Math.max(res.fillLineR, p.x);
   res.clayChain = [...outer, ...inner.slice().reverse()];
-  res.clay = loopVolume([{ x: 0, y: 0 }, ...res.clayChain, { x: 0, y: s.floor }]);
+  res.clay = regionVolume([{ x: 0, y: 0 }, ...res.clayChain, { x: 0, y: s.floor }]);
   addTrim(s, res);
 
   res.inRimR = end.x;

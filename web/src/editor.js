@@ -311,6 +311,19 @@ function render() {
   const defs = el('defs'), pat = el('pattern', { id: 'trimHatch', width: 7, height: 7, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' });
   pat.append(el('line', { x1: 0, y1: 0, x2: 0, y2: 7, stroke: 'var(--ghost)', 'stroke-width': 1.2 }));
   defs.append(pat); svg.append(defs);
+  // A section: filled, outlined only where it meets the outside. A profile that folds back
+  // (a rim turned in for a lid gallery) has wall bands that overlap; their inner edges would
+  // otherwise draw lines across the clay.
+  let maskN = 0;
+  const section = (d, fillAttrs, stroke, width, extra = {}) => {
+    const id = `sec${maskN++}`, m = el('mask', { id, maskUnits: 'userSpaceOnUse', x: 0, y: 0, width: w, height: h });
+    m.append(el('rect', { x: 0, y: 0, width: w, height: h, fill: '#fff' }), el('path', { d, fill: '#000' }));
+    defs.append(m);
+    const g = el('g', extra);
+    g.append(el('path', { d, ...fillAttrs }));
+    g.append(el('path', { d, fill: 'none', stroke, 'stroke-width': width * 2, 'stroke-linejoin': 'round', mask: `url(#${id})` }));
+    return g;
+  };
   svg.classList.toggle('locked', !editing);
   // the selected layer is drawn in its own colour
   const ac = layerColor(active);
@@ -328,18 +341,7 @@ function render() {
   const Pm = (p, k, yf = YY) => `${X(-p.x * k).toFixed(2)},${yf(p.y, k).toFixed(2)}`;
   const mirrored = (chain, k, yf) => 'M' + chain.map(p => P(p, k, yf)).join('L') + 'L' + chain.slice().reverse().map(p => Pm(p, k, yf)).join('L') + 'Z';
 
-  // other layers: a light section in their colour, named at the rim; click one to select it
-  for (const o of others) {
-    const col = layerColor(o.i), chain = o.r.ok ? o.r.clayChain : o.r.outer;
-    const oY = (y, k) => baseY - ((o.l.lift || 0) + (o.l.upsideDown ? o.r.H - y : y)) * k * s;
-    const g2 = el('g', { 'data-layer': o.i, style: 'cursor:pointer' });
-    g2.append(el('path', { d: mirrored(chain, kp, oY), fill: col, 'fill-opacity': .13, stroke: col, 'stroke-width': 1.5, 'stroke-linejoin': 'round', opacity: .85 }));
-    const rim = o.l.pts[o.l.pts.length - 1];
-    g2.append(label(X(Math.max(rim.x, 0.3) * kp) + 6, oY(rim.y, kp) - 6, layerName(o.l, o.i), 'start', col));
-    svg.append(g2);
-  }
-
-  // water to the fill line
+  // water to the fill line, under the other layers so they show through it
   // (not drawn upside down, where it would hang from the floor; the capacity stays the same)
   if (r.ok && !flip && r.cavFill.length > 1 && r.fillLevel > state.floor) {
     svg.append(el('path', { d: mirrored(r.cavFill, kp), fill: 'var(--water-fill)' }));
@@ -348,9 +350,20 @@ function render() {
     svg.append(label(X(-top.x * kp) + 8, Y(top.y * kp) + 15, 'fill line', 'start', 'var(--water)'));
   }
 
+  // other layers: a light section in their colour, named at the rim; click one to select it
+  for (const o of others) {
+    const col = layerColor(o.i), chain = o.r.ok ? o.r.clayChain : o.r.outer;
+    const oY = (y, k) => baseY - ((o.l.lift || 0) + (o.l.upsideDown ? o.r.H - y : y)) * k * s;
+    const g2 = el('g', { 'data-layer': o.i, style: 'cursor:pointer' });
+    g2.append(section(mirrored(chain, kp, oY), { fill: col, 'fill-opacity': .13 }, col, 1.5, { opacity: .85 }));
+    const rim = o.l.pts[o.l.pts.length - 1];
+    g2.append(label(X(Math.max(rim.x, 0.3) * kp) + 6, oY(rim.y, kp) - 6, layerName(o.l, o.i), 'start', col));
+    svg.append(g2);
+  }
+
   // clay section
-  if (r.ok) svg.append(el('path', { d: mirrored(r.clayChain, kp), fill: 'var(--clay-fill)', stroke: 'var(--clay)', 'stroke-width': 1.6, 'stroke-linejoin': 'round' }));
-  else svg.append(el('path', { d: mirrored(r.outer, kp), fill: 'var(--clay-fill)', stroke: 'var(--warn)', 'stroke-width': 1.6 }));
+  if (r.ok) svg.append(section(mirrored(r.clayChain, kp), { fill: 'var(--clay-fill)' }, 'var(--clay)', 1.6));
+  else svg.append(section(mirrored(r.outer, kp), { fill: 'var(--clay-fill)' }, 'var(--warn)', 1.6));
 
   // trim outline (Thrown view only): the clay before trimming, as a grey dashed line like the
   // other state's outline, hatched where it's trimmed away
@@ -567,7 +580,7 @@ function renderLayers(r) {
   let clayAll = 0, volAll = 0;
   $('layerList').innerHTML = doc.layers.map((l, i) => {
     const lr = i === active ? r : computeLayer(l), c = rawClay(l, lr);
-    clayAll += c.total; volAll += lr.brimVol;
+    clayAll += c.total; if (!l.upsideDown) volAll += lr.brimVol; // a lid adds no capacity
     const nm = renamingLayer === i
       ? `<input class="layer-rename" data-layer-name="${i}" value="${esc(l.name || '')}" placeholder="${esc(layerName(l, i))}" aria-label="Layer name">`
       : `<span class="lname">${esc(layerName(l, i))}</span>`;

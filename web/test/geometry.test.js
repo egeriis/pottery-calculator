@@ -85,6 +85,30 @@ test('trim outline replaces the trimming percentage', async () => {
   assert.equal(g.compute(d).trimVol, 0);
 });
 
+test('clay counts overlapping wall bands once (a rim folded in for a lid gallery)', async () => {
+  const g = await import('../src/geometry.js');
+  const c = cases.find(x => x.label === 'rim folded in for a lid gallery');
+  const s = g.sanitizeLayer(c.design), r = g.compute(s);
+  const loop = [{ x: 0, y: 0 }, ...r.clayChain, { x: 0, y: s.floor }];
+  assert.ok(g.loopCrossings(loop).length > 0);
+  // brute force: every small cell inside the section (nonzero winding), turned about the axis
+  const wind = (px, py) => {
+    let w = 0;
+    for (let i = 0; i < loop.length; i++) {
+      const a = loop[i], b = loop[(i + 1) % loop.length], cr = (b.x - a.x) * (py - a.y) - (px - a.x) * (b.y - a.y);
+      if (a.y <= py) { if (b.y > py && cr > 0) w++; } else if (b.y <= py && cr < 0) w--;
+    }
+    return w;
+  };
+  let v = 0; const h = 0.02;
+  for (let x = h / 2; x < 6; x += h) for (let y = h / 2; y < 8.5; y += h) if (wind(x, y)) v += 2 * Math.PI * x * h * h;
+  assert.ok(Math.abs(r.clay - v) / v < 0.01, `${r.clay} vs ${v}`);
+  assert.ok(g.signedLoopVolume(loop) > r.clay * 1.05); // the plain formula counted the overlap twice
+  // a simple loop gives the same as before
+  const plain = g.compute(g.sanitizeLayer(g.clone(g.DEFAULT_DESIGN)));
+  assert.equal(g.loopCrossings([{ x: 0, y: 0 }, ...plain.clayChain, { x: 0, y: 0.7 }]).length, 0);
+});
+
 test('layers: old designs become one layer and save exactly as before', async () => {
   const g = await import('../src/geometry.js');
   const v2 = g.toPotFile(g.clone(g.DEFAULT_DESIGN));

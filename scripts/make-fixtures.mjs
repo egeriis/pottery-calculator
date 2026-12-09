@@ -38,6 +38,9 @@ export const cases = [
     { x: 4.4, y: 3, type: 'sharp', hin: { dx: 0, dy: 0 }, hout: { dx: 0, dy: 0 } },
   ] } },
   { label: 'trim outline without handles', design: { ...base, trimPts: [{ x: 5, y: 0.4 }, { x: 4.3, y: 2 }] } },
+  { label: 'rim folded in for a lid gallery', freeForm: true, design: { ...base, name: 'Gallery jar', wall: 0.55, floor: 0.7, pts: [
+    [4.3, 0], [5.7, 0], [5.7, 0.65], [5.7, 8.3], [5.16, 8.3], [5.16, 7.25], [4.15, 7.25],
+  ].map(([x, y]) => ({ x, y, type: 'sharp', hin: { dx: 0, dy: 0 }, hout: { dx: 0, dy: 0 } })) } },
   { label: 'rim curls in below the shoulder', freeForm: true, design: { ...base, name: 'Curled rim', pts: pts([[3.5, 0], [6, 6], [4.5, 10.5], [3, 8.5]]) } },
 ];
 
