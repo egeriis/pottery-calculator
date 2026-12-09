@@ -202,8 +202,10 @@ final class GeometryTests: XCTestCase {
     XCTAssertEqual(try JSONDecoder().decode(PotData.self, from: ldata).design(named: d.name).layers[1].lift, 4.5, accuracy: 1e-12)
     var low = Design.default
     low.layers[0].setLift(-3)
-    XCTAssertEqual(low.layers[0].lift, 0)
-    XCTAssertFalse(low.needsLayers)
+    XCTAssertEqual(low.layers[0].lift, -3)
+    XCTAssertTrue(low.needsLayers)
+    let lowBack = try JSONDecoder().decode(PotData.self, from: JSONEncoder().encode(PotData(low))).design(named: "x")
+    XCTAssertEqual(lowBack.layers[0].lift, -3, accuracy: 1e-12)
 
     let t = back.totals()
     XCTAssertLessThan(t.layers[1].r.brimVol, t.layers[0].r.brimVol)

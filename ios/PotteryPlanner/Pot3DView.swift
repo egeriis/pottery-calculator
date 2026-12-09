@@ -122,7 +122,7 @@ private struct PotScene: UIViewRepresentable {
     // cut away the quarter facing the camera's start position (from 190° to 280°)
     let deg = Double.pi / 180
     let a0 = cut ? 280 * deg : 0, a1 = cut ? 550 * deg : 2 * Double.pi
-    var R = 0.1, H = 0.1
+    var R = 0.1, H = -Double.infinity, lo = Double.infinity
     for i in shown {
       let l = design.layers[i]
       let k = fired ? 1 : Geometry.shrinkFactor(l)
@@ -131,7 +131,7 @@ private struct PotScene: UIViewRepresentable {
       let turn = { (lp: [P]) in (l.upsideDown ? Lathe.flipped(lp, height: r.H) : lp).map { P(x: $0.x * k, y: ($0.y + l.lift) * k) } }
       let loop = turn(Lathe.sectionLoop(r))
       guard loop.count > 2 else { continue }
-      for p in loop { R = max(R, p.x); H = max(H, p.y) }
+      for p in loop { R = max(R, p.x); H = max(H, p.y); lo = min(lo, p.y) }
       let color = UIColor(LayerColors.color(i))
       let layerNode = SCNNode()
       // later layers sit a hair higher, so pots on the same base don't flicker
@@ -150,8 +150,10 @@ private struct PotScene: UIViewRepresentable {
       }
       c.pot.addChildNode(layerNode)
     }
-    c.pot.position = SCNVector3(0, Float(-H / 2), 0)
-    c.radius = Float(hypot(R, H / 2))
+    // centre on the shown layers, from the lowest base to the highest top
+    if !lo.isFinite || !H.isFinite { lo = 0; H = 0.1 }
+    c.pot.position = SCNVector3(0, Float(-(H + lo) / 2), 0)
+    c.radius = Float(hypot(R, (H - lo) / 2))
   }
 
   /// Website's TRIM_SAND (web/src/view3d.js): the trim allowance is its layer colour mixed halfway to this.

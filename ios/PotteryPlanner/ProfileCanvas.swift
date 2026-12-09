@@ -25,7 +25,7 @@ struct ProfileCanvas: View {
   }
 
   /// flipH: the height an upside-down layer turns over in, held still while dragging.
-  struct Fit: Equatable { var s: Double; var cx: Double; var baseY: Double; var flipH: Double = 0 }
+  struct Fit: Equatable { var s: Double; var cx: Double; var baseY: Double; var flipH: Double = 0; var lo: Double = 0 }
   enum Target: Equatable { case anchor(PotLayer.Line, Int), handle(PotLayer.Line, Int, PotLayer.Side) }
 
   var body: some View {
@@ -67,14 +67,16 @@ struct ProfileCanvas: View {
     for p in d.pts + d.anchors(.trim) {
       for h in [p.hin, p.hout] { R = max(R, p.x, p.x + h.dx); Ht = max(Ht, p.y + h.dy) }
     }
+    // every shown layer counts the same: from the lowest base to the highest top
+    var lo = d.lift
     Ht += d.lift
-    for o in others { R = max(R, o.r.maxR); Ht = max(Ht, o.lift + o.r.H) }
-    R *= kT; Ht *= kT
+    for o in others { R = max(R, o.r.maxR); Ht = max(Ht, o.lift + o.r.H); lo = min(lo, o.lift) }
+    R *= kT; Ht *= kT; lo *= kT
     // room for the depth label at the side, and for the tools palette along the top while editing
     let padX = 62.0, padT = editing ? 72.0 : 40.0, padB = 40.0
     let w = Double(size.width), h = Double(size.height)
-    let s = max(1, min((w - 2 * padX) / (2 * max(R, 0.1)), (h - padT - padB) / max(Ht, 0.1)))
-    return Fit(s: s, cx: w / 2, baseY: padT + Ht * s + (h - padT - padB - Ht * s) / 2, flipH: r.H)
+    let s = max(1, min((w - 2 * padX) / (2 * max(R, 0.1)), (h - padT - padB) / max(Ht - lo, 0.1)))
+    return Fit(s: s, cx: w / 2, baseY: padT + Ht * s + (h - padT - padB - (Ht - lo) * s) / 2, flipH: r.H, lo: lo)
   }
 
   // MARK: Drawing
@@ -197,7 +199,7 @@ struct ProfileCanvas: View {
 
     // centre axis
     var axis = Path()
-    axis.move(to: CGPoint(x: fit.cx, y: Double(Y((lift + max(r.H, fit.flipH)) * kT)) - 20)); axis.addLine(to: CGPoint(x: fit.cx, y: fit.baseY + 10))
+    axis.move(to: CGPoint(x: fit.cx, y: Double(Y((lift + max(r.H, fit.flipH)) * kT)) - 20)); axis.addLine(to: CGPoint(x: fit.cx, y: Double(Y(min(0, lift * kT, fit.lo))) + 10))
     ctx.stroke(axis, with: .color(.gray.opacity(0.6)), style: StrokeStyle(lineWidth: 1, dash: [10, 4, 2, 4]))
 
     // dimensions in the displayed state: outside, then inside in blue
@@ -292,7 +294,7 @@ struct ProfileCanvas: View {
 
   /// The fitted view with the pinch zoom and pan applied.
   private func zoomed(_ f: Fit) -> Fit {
-    Fit(s: f.s * zoom, cx: f.cx + Double(offset.width), baseY: f.baseY + Double(offset.height), flipH: f.flipH)
+    Fit(s: f.s * zoom, cx: f.cx + Double(offset.width), baseY: f.baseY + Double(offset.height), flipH: f.flipH, lo: f.lo)
   }
 
   /// Pinch to zoom, keeping the spot between your fingers in place. Back to 1× resets the view.

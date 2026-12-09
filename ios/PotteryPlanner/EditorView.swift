@@ -189,7 +189,7 @@ struct EditorView: View {
       if Screenshots.scene != nil {
         m.editing = true
         if Screenshots.scene == "layers" { m.active = d.layers.count - 1 }
-        if Screenshots.scene == "upside-down" || Screenshots.scene == "lift" { m.active = 1 }
+        if Screenshots.scene == "upside-down" || Screenshots.scene == "lift" || Screenshots.scene == "lowered" { m.active = 1 }
         // the trim outline shows in the Thrown view only
         if Screenshots.scene == "trim" || Screenshots.scene == "3d-trim" { m.fired = false }
         if Screenshots.scene == "trim-fired" { m.fired = true }
