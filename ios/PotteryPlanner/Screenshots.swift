@@ -35,13 +35,13 @@ enum Screenshots {
     let first: Design = switch scene {
     case "closed": closed
     case "trim": bigBowl
-    case "layers": nesting
+    case "layers", "3d-layers": nesting
     default: curl
     }
     for d in [bowl, first == closed ? curl : closed, first] { _ = library.create(d) }
   }
 
   /// The design an editor scene opens, or nil for library scenes.
-  static var opensEditor: Bool { scene == "closed" || scene == "curl" || scene == "tools" || scene == "trim" || scene == "sizes" || scene == "layers" }
+  static var opensEditor: Bool { scene == "closed" || scene == "curl" || scene == "tools" || scene == "trim" || scene == "sizes" || scene == "layers" || scene == "3d" || scene == "3d-layers" }
   static var deleteDialog: Bool { scene == "delete" }
 }

@@ -111,6 +111,7 @@ struct EditorView: View {
   @AppStorage("wUnit") private var wUnit = WeightUnit.g
   @AppStorage("view") private var viewMode = "fired"
   @State private var ed: EditorModel?
+  @State private var show3D = false
 
   init(id: UUID) { self.id = id }
 
@@ -129,6 +130,10 @@ struct EditorView: View {
           .pickerStyle(.segmented).frame(width: 170)
         }
         ToolbarItem(placement: .topBarTrailing) {
+          Button { show3D = true } label: { Image(systemName: "rotate.3d") }
+            .accessibilityLabel("3D view")
+        }
+        ToolbarItem(placement: .topBarTrailing) {
           ShareLink(item: PotExport(design: ed.design), preview: SharePreview(ed.design.name)) {
             Image(systemName: "square.and.arrow.up")
           }
@@ -140,6 +145,9 @@ struct EditorView: View {
         Button("Done") { hideKeyboard() }
       }
     }
+    .fullScreenCover(isPresented: $show3D) {
+      if let ed { Pot3DView(design: ed.design, fired: ed.fired, cut: Screenshots.scene?.hasPrefix("3d") ?? false) }
+    }
     .onAppear {
       guard ed == nil, let d = model.design(id) else { return }
       let m = EditorModel(design: d)
@@ -150,6 +158,7 @@ struct EditorView: View {
         if Screenshots.scene == "trim" { m.select(.trim, 1) } else { m.selected = m.layer.pts.count - 1 }
       }
       ed = m
+      if Screenshots.scene?.hasPrefix("3d") == true { show3D = true }
     }
     .onChange(of: model.remoteRevision) {
       // a change from another device: show it, unless a finger is on the canvas

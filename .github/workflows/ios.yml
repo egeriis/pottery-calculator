@@ -40,7 +40,7 @@ jobs:
           xcrun simctl status_bar "$DEV" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
           xcrun simctl install "$DEV" "$APP"
           mkdir -p ../screenshots
-          for scene in library curl closed sizes delete trim layers; do
+          for scene in library curl closed sizes delete trim layers 3d 3d-layers; do
             for look in light dark; do
               xcrun simctl ui "$DEV" appearance $look
               SIMCTL_CHILD_SCREENSHOT_SCENE=$scene xcrun simctl launch --terminate-running-process "$DEV" me.egeriis.PotteryPlanner
