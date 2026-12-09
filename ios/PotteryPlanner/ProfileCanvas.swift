@@ -12,6 +12,12 @@ struct ProfileCanvas: View {
   @State private var dragFit: Fit?
   @State private var target: Target?
   @State private var lastTap: (time: Date, at: CGPoint)?
+  /// Pinch zoom on top of the fitted view: scale, and how far the view is moved (points).
+  @State private var zoom: Double = Screenshots.scene == "zoom" ? 2.2 : 1
+  @State private var offset: CGSize = Screenshots.scene == "zoom" ? CGSize(width: -150, height: 140) : .zero
+  @State private var pinchStart: (zoom: Double, offset: CGSize)?
+  @State private var panStart: CGSize?
+  static let maxZoom = 8.0
 
   init(ed: EditorModel, onCommit: @escaping () -> Void) {
     _ed = Bindable(ed)
@@ -24,12 +30,31 @@ struct ProfileCanvas: View {
   var body: some View {
     GeometryReader { geo in
       let r = ed.results, others = ed.others
-      let fit = dragFit ?? Self.fit(ed.layer, r, others: others.map { $0.r }, kT: ed.kThrown, size: geo.size, editing: ed.editing)
+      let base = dragFit ?? Self.fit(ed.layer, r, others: others.map { $0.r }, kT: ed.kThrown, size: geo.size, editing: ed.editing)
+      let fit = zoomed(base)
       Canvas { ctx, size in draw(&ctx, size: size, r: r, others: others, fit: fit) }
         .contentShape(Rectangle())
-        .gesture(drag(fit), including: ed.editing ? .all : .none)
+        // while zoomed in, a drag on empty canvas moves the view, so the drag gesture is on then too
+        .gesture(drag(fit, base: base), including: ed.editing || zoom > 1 ? .all : .none)
+        .simultaneousGesture(pinch(base))
         // tap another layer to select it (while editing, the drag gesture handles taps)
         .simultaneousGesture(SpatialTapGesture().onEnded { v in _ = pickLayer(at: v.location, fit) }, including: ed.editing ? .none : .all)
+    }
+    .clipped()
+    .overlay(alignment: .bottomTrailing) {
+      if zoom > 1.01 {
+        Button {
+          withAnimation(.snappy) { zoom = 1; offset = .zero }
+        } label: {
+          Label("\(Format.fx(zoom, 1))×", systemImage: "arrow.down.right.and.arrow.up.left")
+            .font(.caption.weight(.medium)).monospacedDigit()
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(.regularMaterial, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .padding(12)
+        .accessibilityLabel("Zoom out to fit")
+      }
     }
     .accessibilityElement()
     .accessibilityLabel("Pot cross-section")
@@ -244,6 +269,30 @@ struct ProfileCanvas: View {
              at: CGPoint(x: leading ? x + 5 : x - 5, y: (y1 + y2) / 2), anchor: leading ? .leading : .trailing)
   }
 
+  // MARK: Zoom
+
+  /// The fitted view with the pinch zoom and pan applied.
+  private func zoomed(_ f: Fit) -> Fit {
+    Fit(s: f.s * zoom, cx: f.cx + Double(offset.width), baseY: f.baseY + Double(offset.height))
+  }
+
+  /// Pinch to zoom, keeping the spot between your fingers in place. Back to 1× resets the view.
+  private func pinch(_ base: Fit) -> some Gesture {
+    MagnifyGesture()
+      .onChanged { v in
+        if pinchStart == nil { pinchStart = (zoom, offset) }
+        guard let start = pinchStart else { return }
+        let z = min(Self.maxZoom, max(1, start.zoom * Double(v.magnification)))
+        // the model point under the pinch stays under it
+        let a = v.startLocation, k = z / start.zoom
+        let cx0 = base.cx + Double(start.offset.width), by0 = base.baseY + Double(start.offset.height)
+        let cx1 = Double(a.x) - (Double(a.x) - cx0) * k, by1 = Double(a.y) + (by0 - Double(a.y)) * k
+        zoom = z
+        offset = z <= 1.001 ? .zero : CGSize(width: cx1 - base.cx, height: by1 - base.baseY)
+      }
+      .onEnded { _ in pinchStart = nil }
+  }
+
   // MARK: Touch
 
   /// Selects the other layer under a tap: the smallest one whose outline holds the point,
@@ -302,20 +351,30 @@ struct ProfileCanvas: View {
     return best?.0
   }
 
-  private func drag(_ fit: Fit) -> some Gesture {
+  private func drag(_ fit: Fit, base: Fit) -> some Gesture {
     DragGesture(minimumDistance: 0, coordinateSpace: .local)
       .onChanged { v in
         if dragFit == nil {
-          dragFit = fit
-          target = hitTest(v.startLocation, fit)
+          dragFit = base
+          panStart = offset
+          target = ed.editing && pinchStart == nil ? hitTest(v.startLocation, fit) : nil
           switch target {
           case .anchor(let line, let i), .handle(let line, let i, _): ed.select(line, i)
           case nil: break
           }
           ed.dragging = target != nil
         }
-        guard let target, hypot(v.translation.width, v.translation.height) > 2 else { return }
-        let m = toModel(v.location, dragFit ?? fit)
+        // pinching: leave the points alone
+        if pinchStart != nil { return }
+        guard let target else {
+          // empty canvas: move the view while zoomed in
+          if zoom > 1, let p = panStart {
+            offset = CGSize(width: p.width + v.translation.width, height: p.height + v.translation.height)
+          }
+          return
+        }
+        guard hypot(v.translation.width, v.translation.height) > 2 else { return }
+        let m = toModel(v.location, fit)
         switch target {
         case .anchor(let line, let i): ed.layer.movePoint(i, x: m.x, y: m.y, line: line)
         case .handle(let line, let i, let side): ed.layer.moveHandle(i, side, x: m.x, y: m.y, line: line)
@@ -323,13 +382,15 @@ struct ProfileCanvas: View {
         ed.layer.attachTrim()
       }
       .onEnded { v in
-        let usedFit = dragFit ?? fit
+        let usedFit = fit
         let moved = hypot(v.translation.width, v.translation.height) > 6
         let hit = target
         dragFit = nil
+        panStart = nil
         target = nil
         ed.dragging = false
         if moved { if hit != nil { onCommit() }; return }
+        if !ed.editing || pinchStart != nil { return }
         // a tap: double tap toggles smooth/sharp on a point, or adds a point on the wall
         let now = Date()
         let isDouble = lastTap.map { now.timeIntervalSince($0.time) < 0.35 && hypot($0.at.x - v.location.x, $0.at.y - v.location.y) < 30 } ?? false

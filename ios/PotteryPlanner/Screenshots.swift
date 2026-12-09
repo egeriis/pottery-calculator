@@ -42,6 +42,6 @@ enum Screenshots {
   }
 
   /// The design an editor scene opens, or nil for library scenes.
-  static var opensEditor: Bool { scene == "closed" || scene == "curl" || scene == "tools" || scene == "trim" || scene == "sizes" || scene == "layers" || scene == "3d" || scene == "3d-layers" }
+  static var opensEditor: Bool { scene == "closed" || scene == "curl" || scene == "tools" || scene == "trim" || scene == "sizes" || scene == "layers" || scene == "3d" || scene == "3d-layers" || scene == "zoom" }
   static var deleteDialog: Bool { scene == "delete" }
 }
