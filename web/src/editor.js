@@ -77,8 +77,9 @@ function toggleHidden(i) {
   }
 }
 function setLift(v) {
-  const l = Math.round(Math.max(0, v) * 200) / 200;
-  if (l > 0) state.lift = l; else delete state.lift;
+  // any height, below the other layers too: the drawing fits whatever is lowest
+  const l = Math.round(v * 200) / 200;
+  if (l) state.lift = l; else delete state.lift;
 }
 // Upside down: the layer is drawn turned over within its own height, rim on the base line.
 function toggleUpsideDown(i) {
@@ -284,15 +285,17 @@ function render() {
   const others = doc.layers.map((l, i) => (i === active || l.hidden ? null : { i, l, r: computeLayer(l) })).filter(Boolean);
 
   if (!dragging || !fit) {
+    // every shown layer counts the same: from the lowest base to the highest top
     let R = r.maxR, Ht = r.H;
     for (const p of [...pts, ...line('trimPts')]) for (const hd of [p.hin, p.hout]) { R = Math.max(R, p.x, p.x + hd.dx); Ht = Math.max(Ht, p.y + hd.dy); }
-    Ht += state.lift || 0;
-    for (const o of others) { R = Math.max(R, o.r.maxR); Ht = Math.max(Ht, (o.l.lift || 0) + o.r.H); }
-    R *= kT; Ht *= kT;
+    let lo = state.lift || 0;
+    Ht += lo;
+    for (const o of others) { const ol = o.l.lift || 0; R = Math.max(R, o.r.maxR); Ht = Math.max(Ht, ol + o.r.H); lo = Math.min(lo, ol); }
+    R *= kT; Ht *= kT; lo *= kT;
     const padX = 84, padT = 44, padB = 44;
-    const s = Math.min((w - 2 * padX) / (2 * R), (h - padT - padB) / Ht);
+    const s = Math.min((w - 2 * padX) / (2 * R), (h - padT - padB) / Math.max(Ht - lo, 0.1));
     // flipH: the height an upside-down layer turns over in, held still while dragging
-    fit = { s, cx: w / 2, baseY: padT + Ht * s + (h - padT - padB - Ht * s) / 2, flipH: r.H };
+    fit = { s, cx: w / 2, baseY: padT + Ht * s + (h - padT - padB - (Ht - lo) * s) / 2, flipH: r.H, lo };
   }
   const { s, cx, baseY } = fit;
   const X = x => cx + x * s, Y = y => baseY - y * s;
@@ -368,7 +371,7 @@ function render() {
   svg.append(el('path', { d: gd, fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 1.3, 'stroke-dasharray': '6 5' }));
 
   // centre axis
-  svg.append(el('line', { x1: cx, x2: cx, y1: Y((lift + Math.max(r.H, fH)) * kT) - 24, y2: baseY + 12, stroke: 'var(--muted)', 'stroke-width': 1, 'stroke-dasharray': '10 4 2 4', opacity: .6 }));
+  svg.append(el('line', { x1: cx, x2: cx, y1: Y((lift + Math.max(r.H, fH)) * kT) - 24, y2: Y(Math.min(0, lift, fit.lo / kT) * kT) + 12, stroke: 'var(--muted)', 'stroke-width': 1, 'stroke-dasharray': '10 4 2 4', opacity: .6 }));
 
   // dimensions in the displayed state: outside, then inside in blue
   const rim = pts[pts.length - 1], base = pts[0];

@@ -56,9 +56,10 @@ export function sanitizeLayer(o) {
   // upsideDown: thrown upside down, so drawn with the rim on the base line. Only the drawing
   // and the 3D view turn over; the pot's own sizes, capacity and clay don't change.
   if (o.upsideDown === true) out.upsideDown = true;
-  // lift: fired cm the layer stands above the base line (a lid on its pot, say); left out at 0
+  // lift: fired cm the layer stands above (or below) the base line (a lid on its pot, say);
+  // left out at 0
   const lift = +o.lift;
-  if (isFinite(lift) && lift > 0) out.lift = lift;
+  if (isFinite(lift) && lift !== 0) out.lift = lift;
   return out;
 }
 
@@ -111,7 +112,7 @@ export function toPotFile(design) {
       if (l.name) o.name = l.name;
       if (l.hidden) o.hidden = true;
       if (l.upsideDown) o.upsideDown = true;
-      if (l.lift > 0) o.lift = l.lift;
+      if (l.lift) o.lift = l.lift;
       return { ...o, ...layerFields(l) };
     });
   }

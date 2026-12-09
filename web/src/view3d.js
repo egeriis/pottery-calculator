@@ -105,7 +105,7 @@ export function createView3d({ getDesign, getView }) {
     // cut away the quarter facing the camera's start position (from 190° to 280°)
     const deg = Math.PI / 180;
     const a0 = cut ? 280 * deg : 0, a1 = cut ? 550 * deg : 2 * Math.PI;
-    let R = 0.1, H = 0.1;
+    let R = 0.1, H = -Infinity, lo = Infinity;
     const addSolid = (loop, color, capColor, i) => {
       // later layers win where two share a surface (pots on the same base, say)
       const mat = new T.MeshStandardMaterial({ color, roughness: 0.82, metalness: 0, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -i, polygonOffsetUnits: -4 * i });
@@ -131,7 +131,7 @@ export function createView3d({ getDesign, getView }) {
       const lift = l.lift || 0;
       const turn = lp => (l.upsideDown ? flipLoop(lp, r.H) : lp).map(p => ({ x: p.x * k, y: (p.y + lift) * k }));
       const loop = turn(sectionLoop(r));
-      for (const p of loop) { R = Math.max(R, p.x); H = Math.max(H, p.y); }
+      for (const p of loop) { R = Math.max(R, p.x); H = Math.max(H, p.y); lo = Math.min(lo, p.y); }
       const color = new T.Color(cssColor(layerColor(i)));
       // (the first layer's cut face matches the section fill of the drawing)
       addSolid(loop, color, i === 0 ? new T.Color(cssColor('var(--clay-fill)')) : color.clone().lerp(panel(), 0.5), i);
@@ -144,9 +144,12 @@ export function createView3d({ getDesign, getView }) {
         addSolid(tl, tint, tint.clone().lerp(panel(), 0.4), i);
       }
     }
-    group.position.y = -H / 2;
-    ctx.size = Math.max(2 * R, H);
-    scene.userData.radius = Math.hypot(R, H / 2);
+    // centre on the shown layers, from the lowest base to the highest top
+    if (!isFinite(lo)) { lo = 0; H = 0.1; }
+    group.position.y = -(H + lo) / 2;
+    const tall = H - lo;
+    ctx.size = Math.max(2 * R, tall);
+    scene.userData.radius = Math.hypot(R, tall / 2);
   }
 
   function frame(reset) {

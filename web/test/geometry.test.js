@@ -153,7 +153,8 @@ test('layers: each layer keeps its own pot and survives the file format', async 
   assert.equal(lf.layers[0].lift, undefined);
   assert.equal(lf.lift, undefined);
   assert.equal(g.sanitize(lf).layers[1].lift, 4.5);
-  assert.equal(g.sanitize({ ...lf, layers: [lf.layers[0], { ...lf.layers[1], lift: -2 }] }).layers[1].lift, undefined);
+  assert.equal(g.sanitize({ ...lf, layers: [lf.layers[0], { ...lf.layers[1], lift: -2 }] }).layers[1].lift, -2);
+  assert.equal(g.sanitize({ ...lf, layers: [lf.layers[0], { ...lf.layers[1], lift: 'x' }] }).layers[1].lift, undefined);
   assert.equal(g.compute(lifted.layers[1]).brimVol, t.layers[1].r.brimVol);
   const oneLifted = g.sanitize(g.clone(g.DEFAULT_DESIGN));
   oneLifted.layers[0].lift = 2;
