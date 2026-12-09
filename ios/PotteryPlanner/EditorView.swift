@@ -189,7 +189,7 @@ struct EditorView: View {
       if Screenshots.scene != nil {
         m.editing = true
         if Screenshots.scene == "layers" { m.active = d.layers.count - 1 }
-        if Screenshots.scene == "upside-down" { m.active = 1 }
+        if Screenshots.scene == "upside-down" || Screenshots.scene == "lift" { m.active = 1 }
         // the trim outline shows in the Thrown view only
         if Screenshots.scene == "trim" || Screenshots.scene == "3d-trim" { m.fired = false }
         if Screenshots.scene == "trim-fired" { m.fired = true }
@@ -551,7 +551,9 @@ private struct EditorContent: View {
       let name = ed.selLine == .trim
         ? (i == 0 ? "Trim outline start" : i == n - 1 ? "Trim outline meets the wall" : "Trim point \(i)")
         : (i == 0 ? "Base" : i == n - 1 ? "Rim" : "Point \(i)")
-      Text("\(name): radius \(Format.fx(p.x * ed.k)) · height \(Format.fx(p.y * ed.k)) cm")
+      // height above the base line, as drawn
+      let above = ed.layer.lift + (ed.layer.upsideDown ? ed.results.H - p.y : p.y)
+      Text("\(name): radius \(Format.fx(p.x * ed.k)) · height \(Format.fx(above * ed.k)) cm")
         .font(.caption).monospacedDigit()
     } else {
       Text("Tap a point to select it, then drag it or its handles anywhere, even to the centre line to close the form. Double-tap the wall to add a point. The trim tool draws the clay as thrown, before trimming, in the Thrown view.")

@@ -31,7 +31,7 @@ struct ProfileCanvas: View {
   var body: some View {
     GeometryReader { geo in
       let r = ed.results, others = ed.others
-      let base = dragFit ?? Self.fit(ed.layer, r, others: others.map { $0.r }, kT: ed.kThrown, size: geo.size, editing: ed.editing)
+      let base = dragFit ?? Self.fit(ed.layer, r, others: others.map { ($0.r, $0.layer.lift) }, kT: ed.kThrown, size: geo.size, editing: ed.editing)
       let fit = zoomed(base)
       Canvas { ctx, size in draw(&ctx, size: size, r: r, others: others, fit: fit) }
         .contentShape(Rectangle())
@@ -62,12 +62,13 @@ struct ProfileCanvas: View {
     .accessibilityValue("Height \(Format.fx(ed.results.H * ed.k)) centimetres, rim \(Format.fx(ed.layer.pts.last!.x * 2 * ed.k)) centimetres across")
   }
 
-  static func fit(_ d: PotLayer, _ r: Results, others: [Results] = [], kT: Double, size: CGSize, editing: Bool = false) -> Fit {
+  static func fit(_ d: PotLayer, _ r: Results, others: [(r: Results, lift: Double)] = [], kT: Double, size: CGSize, editing: Bool = false) -> Fit {
     var R = r.maxR, Ht = r.H
     for p in d.pts + d.anchors(.trim) {
       for h in [p.hin, p.hout] { R = max(R, p.x, p.x + h.dx); Ht = max(Ht, p.y + h.dy) }
     }
-    for o in others { R = max(R, o.maxR); Ht = max(Ht, o.H) }
+    Ht += d.lift
+    for o in others { R = max(R, o.r.maxR); Ht = max(Ht, o.lift + o.r.H) }
     R *= kT; Ht *= kT
     // room for the depth label at the side, and for the tools palette along the top while editing
     let padX = 62.0, padT = editing ? 72.0 : 40.0, padB = 40.0
@@ -91,8 +92,10 @@ struct ProfileCanvas: View {
     let X = { (x: Double) in CGFloat(fit.cx + x * fit.s) }
     let Y = { (y: Double) in CGFloat(fit.baseY - y * fit.s) }
     // heights of the selected layer: model y shown at scale k, turned over if it's upside down
-    let flip = ed.layer.upsideDown
-    let YY = { (y: Double, k: Double) in CGFloat(fit.baseY - (flip ? fit.flipH - y : y) * k * fit.s) }
+    // lift: how far the layer stands above the base line, in the shown state, so the other
+    // state's outline stays on the layer's own base
+    let flip = ed.layer.upsideDown, lift = ed.layer.lift
+    let YY = { (y: Double, k: Double) in CGFloat(fit.baseY - (lift * kp + (flip ? fit.flipH - y : y) * k) * fit.s) }
     let w = Double(size.width), h = Double(size.height)
 
     // 1 cm grid in the displayed scale
@@ -123,8 +126,8 @@ struct ProfileCanvas: View {
     // other layers: a light section in their colour, named at the rim
     for o in others {
       let color = LayerColors.color(o.i)
-      let oFlip = o.layer.upsideDown, oH = o.r.H
-      let oY = { (y: Double, k: Double) in CGFloat(fit.baseY - (oFlip ? oH - y : y) * k * fit.s) }
+      let oFlip = o.layer.upsideDown, oH = o.r.H, oLift = o.layer.lift
+      let oY = { (y: Double, k: Double) in CGFloat(fit.baseY - (oLift + (oFlip ? oH - y : y)) * k * fit.s) }
       let path = mirrored(o.r.ok ? o.r.clayChain : o.r.outer, kp, oY)
       ctx.fill(path, with: .color(color.opacity(0.13)))
       ctx.stroke(path, with: .color(color.opacity(0.85)), style: StrokeStyle(lineWidth: 1.4, lineJoin: .round))
@@ -194,7 +197,7 @@ struct ProfileCanvas: View {
 
     // centre axis
     var axis = Path()
-    axis.move(to: CGPoint(x: fit.cx, y: Double(Y(max(r.H, fit.flipH) * kT)) - 20)); axis.addLine(to: CGPoint(x: fit.cx, y: fit.baseY + 10))
+    axis.move(to: CGPoint(x: fit.cx, y: Double(Y((lift + max(r.H, fit.flipH)) * kT)) - 20)); axis.addLine(to: CGPoint(x: fit.cx, y: fit.baseY + 10))
     ctx.stroke(axis, with: .color(.gray.opacity(0.6)), style: StrokeStyle(lineWidth: 1, dash: [10, 4, 2, 4]))
 
     // dimensions in the displayed state: outside, then inside in blue
@@ -204,17 +207,17 @@ struct ProfileCanvas: View {
     let floorIn = r.ok ? "floor in \(Format.fx(r.inFloorR * 2 * kp))" : nil
     let rimOnTop = rim.y >= r.H - 1e-6
     if !flip {
-      let topY = min(Double(Y(r.H * max(kp, kg))), pts.map { Double(Y(($0.y + max(0, $0.hin.dy)) * kp)) }.min() ?? 0)
+      let topY = min(Double(YY(r.H, kp)), Double(YY(r.H, kg)), pts.map { Double(YY($0.y + max(0, $0.hin.dy), kp)) }.min() ?? 0)
       // the rim may sit below the shoulder, or close at the axis (then there is nothing to measure)
       if rim.x > 0.02 {
         let y = rimOnTop ? CGFloat(min(topY, Double(YY(r.H, kp)))) - 14 : YY(rim.y, kp) - 10
         hDim(&ctx, X(-rim.x * kp), X(rim.x * kp), y, "Ø \(Format.fx(rim.x * 2 * kp))", rimIn, below: false)
       }
-      hDim(&ctx, X(-base.x * kp), X(base.x * kp), CGFloat(fit.baseY) + 16, "Ø \(Format.fx(base.x * 2 * kp))", floorIn, below: true)
+      hDim(&ctx, X(-base.x * kp), X(base.x * kp), YY(0, kp) + 16, "Ø \(Format.fx(base.x * 2 * kp))", floorIn, below: true)
     } else {
       // upside down: the rim is at the bottom and the base on top
       if rim.x > 0.02 {
-        let y = rimOnTop ? max(CGFloat(fit.baseY), YY(rim.y, kp)) + 16 : YY(rim.y, kp) + 16
+        let y = rimOnTop ? max(YY(rim.y, kp), YY(rim.y, kg)) + 16 : YY(rim.y, kp) + 16
         hDim(&ctx, X(-rim.x * kp), X(rim.x * kp), y, "Ø \(Format.fx(rim.x * 2 * kp))", rimIn, below: true)
       }
       hDim(&ctx, X(-base.x * kp), X(base.x * kp), min(YY(0, kp), YY(0, kg)) - 14, "Ø \(Format.fx(base.x * 2 * kp))", floorIn, below: false)
@@ -316,11 +319,11 @@ struct ProfileCanvas: View {
   @discardableResult
   private func pickLayer(at pt: CGPoint, _ fit: Fit) -> Bool {
     let kp = ed.k
-    func silhouette(_ r: Results, upsideDown: Bool, flipH: Double) -> Path {
+    func silhouette(_ r: Results, upsideDown: Bool, flipH: Double, lift: Double) -> Path {
       var p = Path()
       guard let first = r.outer.first else { return p }
       let X = { (x: Double) in CGFloat(fit.cx + x * kp * fit.s) }
-      let Y = { (y: Double) in CGFloat(fit.baseY - (upsideDown ? flipH - y : y) * kp * fit.s) }
+      let Y = { (y: Double) in CGFloat(fit.baseY - (lift + (upsideDown ? flipH - y : y)) * kp * fit.s) }
       p.move(to: CGPoint(x: X(first.x), y: Y(first.y)))
       for q in r.outer.dropFirst() { p.addLine(to: CGPoint(x: X(q.x), y: Y(q.y))) }
       for q in r.outer.reversed() { p.addLine(to: CGPoint(x: X(-q.x), y: Y(q.y))) }
@@ -328,25 +331,26 @@ struct ProfileCanvas: View {
       return p
     }
     let size = { (r: Results) in r.maxR * r.H }
-    let hits = ed.others.filter { silhouette($0.r, upsideDown: $0.layer.upsideDown, flipH: $0.r.H).contains(pt) }.min { size($0.r) < size($1.r) }
+    let hits = ed.others.filter { silhouette($0.r, upsideDown: $0.layer.upsideDown, flipH: $0.r.H, lift: $0.layer.lift).contains(pt) }.min { size($0.r) < size($1.r) }
     guard let hit = hits else { return false }
     let own = ed.results
-    if silhouette(own, upsideDown: ed.layer.upsideDown, flipH: fit.flipH).contains(pt) && size(own) <= size(hit.r) { return false }
+    if silhouette(own, upsideDown: ed.layer.upsideDown, flipH: fit.flipH, lift: ed.layer.lift).contains(pt) && size(own) <= size(hit.r) { return false }
     ed.setActive(hit.i)
     return true
   }
 
-  private func toModel(_ pt: CGPoint, _ fit: Fit) -> (x: Double, y: Double) {
+  /// x and y in the layer's own profile; v: height above the base line (fired cm).
+  private func toModel(_ pt: CGPoint, _ fit: Fit) -> (x: Double, y: Double, v: Double) {
     let snap = { (v: Double) in (v * 20).rounded() / 20 } // 0.5 mm in the displayed scale
-    let y = snap((fit.baseY - Double(pt.y)) / fit.s) / ed.k
-    return (snap((Double(pt.x) - fit.cx) / fit.s) / ed.k, ed.layer.upsideDown ? fit.flipH - y : y)
+    let v = snap((fit.baseY - Double(pt.y)) / fit.s) / ed.k, h = v - ed.layer.lift
+    return (snap((Double(pt.x) - fit.cx) / fit.s) / ed.k, ed.layer.upsideDown ? fit.flipH - h : h, v)
   }
 
   private func hitTest(_ pt: CGPoint, _ fit: Fit) -> Target? {
     let kp = ed.k
-    let flip = ed.layer.upsideDown
+    let flip = ed.layer.upsideDown, lift = ed.layer.lift
     // takes model heights already scaled by kp, like the drawing
-    let X = { (x: Double) in fit.cx + x * fit.s }, Y = { (y: Double) in fit.baseY - (flip ? fit.flipH * kp - y : y) * fit.s }
+    let X = { (x: Double) in fit.cx + x * fit.s }, Y = { (y: Double) in fit.baseY - (lift * kp + (flip ? fit.flipH * kp - y : y)) * fit.s }
     var best: (Target, Double)?
     func consider(_ t: Target, _ x: Double, _ y: Double, _ radius: Double) {
       let d = hypot(Double(pt.x) - x, Double(pt.y) - y)
@@ -396,7 +400,10 @@ struct ProfileCanvas: View {
         guard hypot(v.translation.width, v.translation.height) > 2 else { return }
         let m = toModel(v.location, fit)
         switch target {
-        case .anchor(let line, let i): ed.layer.movePoint(i, x: m.x, y: m.y, line: line)
+        case .anchor(let line, let i):
+          // the base corner moves the whole layer up or down: its lift above the base line
+          if line == .wall && i == 0 { ed.layer.setLift(ed.layer.upsideDown ? m.v - fit.flipH : m.v) }
+          ed.layer.movePoint(i, x: m.x, y: m.y, line: line)
         case .handle(let line, let i, let side): ed.layer.moveHandle(i, side, x: m.x, y: m.y, line: line)
         }
         ed.layer.attachTrim()

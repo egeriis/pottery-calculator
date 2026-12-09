@@ -35,6 +35,12 @@ public struct PotLayer: Equatable, Hashable, Sendable {
   /// Thrown upside down: drawn turned over within its own height, rim on the base line, in the
   /// drawing and the 3D view. The pot's own sizes, capacity and clay don't change.
   public var upsideDown: Bool = false
+  /// How far the layer stands above the base line (fired cm), so a lid can sit on its pot.
+  /// Only the drawing and the 3D view move; the pot's own numbers don't change.
+  public var lift: Double = 0
+
+  /// Sets the lift, never below the base line, rounded to 0.05 mm like the website.
+  public mutating func setLift(_ v: Double) { lift = (max(0, v) * 200).rounded() / 200 }
   public var shrink: Double
   public var wall: Double
   public var floor: Double
@@ -84,7 +90,7 @@ public struct PotLayer: Equatable, Hashable, Sendable {
       l.pts[i].hin.dx *= f; l.pts[i].hin.dy *= f; l.pts[i].hout.dx *= f; l.pts[i].hout.dy *= f
     }
     l.pts[0].x = max(0.3, l.pts[0].x)
-    l.name = ""; l.hidden = false; l.upsideDown = false; l.trimPts = []; l.trimOff = false
+    l.name = ""; l.hidden = false; l.upsideDown = false; l.lift = 0; l.trimPts = []; l.trimOff = false
     return l
   }
 }
@@ -106,7 +112,7 @@ public struct Design: Equatable, Hashable, Sendable {
 
   /// True when the file needs the layers list: more than one layer, or a single layer that has
   /// been named or hidden. Otherwise it's saved exactly as before layers.
-  public var needsLayers: Bool { layers.count > 1 || !layers[0].name.isEmpty || layers[0].hidden || layers[0].upsideDown }
+  public var needsLayers: Bool { layers.count > 1 || !layers[0].name.isEmpty || layers[0].hidden || layers[0].upsideDown || layers[0].lift > 0 }
 }
 
 // MARK: - Reading designs leniently (same rules as sanitize() in web/src/geometry.js)
@@ -162,6 +168,7 @@ extension PotLayer {
       pts: pts, trimPts: trimPts, trimOff: !trimPts.isEmpty && flag(o["trimOff"])
     )
     l.upsideDown = flag(o["upsideDown"])
+    if let lift = num(o["lift"]), lift > 0 { l.lift = lift }
     return l
   }
 }
@@ -176,7 +183,7 @@ extension Design {
     if let raw = o["layers"] as? [Any] { layers = raw.prefix(maxLayers).compactMap { PotLayer.sanitize($0) } }
     if layers.isEmpty {
       guard var only = PotLayer.sanitize(o) else { return nil }
-      only.name = ""; only.hidden = false; only.upsideDown = false
+      only.name = ""; only.hidden = false; only.upsideDown = false; only.lift = 0
       layers = [only]
     }
     let name = (o["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? defaultName
@@ -198,6 +205,8 @@ public struct LayerData: Codable, Equatable, Hashable, Sendable {
   public var hidden: Bool?
   /// true when the layer is upside down; left out otherwise.
   public var upsideDown: Bool?
+  /// fired cm above the base line; left out at 0.
+  public var lift: Double?
   public var shrink, wall, floor, fill, density, trim: Double
   public var pts: [Anchor]
   public var trimPts: [Anchor]?
@@ -207,6 +216,7 @@ public struct LayerData: Codable, Equatable, Hashable, Sendable {
     name = l.name.isEmpty ? nil : l.name
     hidden = l.hidden ? true : nil
     upsideDown = l.upsideDown ? true : nil
+    lift = l.lift > 0 ? l.lift : nil
     shrink = l.shrink; wall = l.wall; floor = l.floor; fill = l.fill
     density = l.density; trim = l.trim; pts = l.pts
     trimPts = l.hasDrawnTrimOutline ? l.trimPts : nil
@@ -217,6 +227,7 @@ public struct LayerData: Codable, Equatable, Hashable, Sendable {
     var l = PotLayer(name: name ?? "", hidden: hidden ?? false, shrink: shrink, wall: wall, floor: floor, fill: fill,
                      density: density, trim: trim, pts: pts, trimPts: trimPts ?? [], trimOff: trimOff ?? false)
     l.upsideDown = upsideDown ?? false
+    l.lift = max(0, lift ?? 0)
     return l
   }
 }

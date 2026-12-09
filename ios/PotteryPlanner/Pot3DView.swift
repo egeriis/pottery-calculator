@@ -127,8 +127,8 @@ private struct PotScene: UIViewRepresentable {
       let l = design.layers[i]
       let k = fired ? 1 : Geometry.shrinkFactor(l)
       let r = Geometry.compute(l)
-      // an upside-down layer turns over within its own height, rim on the base line
-      let turn = { (lp: [P]) in (l.upsideDown ? Lathe.flipped(lp, height: r.H) : lp).map { P(x: $0.x * k, y: $0.y * k) } }
+      // an upside-down layer turns over within its own height; a lifted one stands higher
+      let turn = { (lp: [P]) in (l.upsideDown ? Lathe.flipped(lp, height: r.H) : lp).map { P(x: $0.x * k, y: ($0.y + l.lift) * k) } }
       let loop = turn(Lathe.sectionLoop(r))
       guard loop.count > 2 else { continue }
       for p in loop { R = max(R, p.x); H = max(H, p.y) }

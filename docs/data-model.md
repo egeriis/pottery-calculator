@@ -44,6 +44,9 @@ clay weight and sizes. A version 3 file lists them in `layers`:
   own height, rim on the base line, in the drawing, the library thumbnail and the 3D view. Its
   profile, sizes, capacity and clay are unchanged (the profile is still stored base first).
   A single layer that is upside down is saved as version 3 so the flag is kept.
+- `lift` (fired cm, left out at 0) is how far the layer stands above the base line, so a lid can
+  sit on its pot. Dragging a layer's base corner up or down sets it. Like `upsideDown` it only
+  moves the drawing and the 3D view; the layer's own numbers don't change.
 - The first layer is always repeated at the top level, exactly as in version 2, so an older
   app version still opens the design (it sees and edits only the first layer).
 - A design with one unnamed, visible layer is saved as version 2 with no `layers` list, so

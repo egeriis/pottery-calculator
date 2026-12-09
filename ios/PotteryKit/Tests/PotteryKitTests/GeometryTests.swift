@@ -135,6 +135,7 @@ final class GeometryTests: XCTestCase {
         XCTAssertEqual(l.displayName(i), e["name"] as? String, "\(label) layer \(i)")
         XCTAssertEqual(l.hidden, e["hidden"] as? Bool, "\(label) layer \(i)")
         XCTAssertEqual(l.upsideDown, e["upsideDown"] as? Bool, "\(label) layer \(i)")
+        XCTAssertEqual(l.lift, Self.number(e["lift"]) ?? -1, accuracy: 1e-12, "\(label) layer \(i)")
         for (k, v) in [("brimVol", totals.layers[i].r.brimVol), ("rawClayTotal", totals.layers[i].clay), ("wall", l.wall)] {
           let ev = try XCTUnwrap(Self.number(e[k]), "\(label) layer \(i): \(k)")
           XCTAssertEqual(v, ev, accuracy: max(1e-9, abs(ev) * 1e-9), "\(label) layer \(i): \(k)")
@@ -188,6 +189,21 @@ final class GeometryTests: XCTestCase {
     var one = Design.default
     one.layers[0].upsideDown = true
     XCTAssertTrue(one.needsLayers)
+
+    // lift: saved per layer, left out at 0
+    var lifted = back
+    lifted.layers[1].setLift(4.5)
+    let ldata = try JSONEncoder().encode(PotData(lifted))
+    let ljson = try XCTUnwrap(JSONSerialization.jsonObject(with: ldata) as? [String: Any])
+    let ll = try XCTUnwrap(ljson["layers"] as? [[String: Any]])
+    XCTAssertEqual(GeometryTests.number(ll[1]["lift"]), 4.5)
+    XCTAssertNil(ll[0]["lift"])
+    XCTAssertNil(ljson["lift"])
+    XCTAssertEqual(try JSONDecoder().decode(PotData.self, from: ldata).design(named: d.name).layers[1].lift, 4.5, accuracy: 1e-12)
+    var low = Design.default
+    low.layers[0].setLift(-3)
+    XCTAssertEqual(low.layers[0].lift, 0)
+    XCTAssertFalse(low.needsLayers)
 
     let t = back.totals()
     XCTAssertLessThan(t.layers[1].r.brimVol, t.layers[0].r.brimVol)
