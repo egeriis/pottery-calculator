@@ -27,6 +27,12 @@ export function trimSectionLoop(r) {
   return loop.filter((p, i) => i === 0 || Math.hypot(p.x - loop[i - 1].x, p.y - loop[i - 1].y) > 1e-4);
 }
 
+// A loop turned upside down within height H (rim on the base line), run backwards so it
+// still goes up the outside and its normals still point out.
+export function flipLoop(loop, H) {
+  return loop.map(p => ({ x: p.x, y: H - p.y })).reverse();
+}
+
 // Corners sharper than this get a crisp edge; gentler bends are shaded smooth.
 const CREASE = Math.cos(35 * Math.PI / 180);
 
@@ -122,7 +128,8 @@ export function createView3d({ getDesign, getView }) {
     for (const { l, i } of layers) {
       const k = view === 'thrown' ? shrinkFactor(l) : 1;
       const r = compute(l);
-      const loop = sectionLoop(r).map(p => ({ x: p.x * k, y: p.y * k }));
+      const turn = lp => (l.upsideDown ? flipLoop(lp, r.H) : lp).map(p => ({ x: p.x * k, y: p.y * k }));
+      const loop = turn(sectionLoop(r));
       for (const p of loop) { R = Math.max(R, p.x); H = Math.max(H, p.y); }
       const color = new T.Color(cssColor(layerColor(i)));
       // (the first layer's cut face matches the section fill of the drawing)
@@ -130,7 +137,7 @@ export function createView3d({ getDesign, getView }) {
       // thrown: the clay that will be trimmed away, around the foot, in a lighter tint
       const trim = view === 'thrown' && trimSectionLoop(r);
       if (trim) {
-        const tl = trim.map(p => ({ x: p.x * k, y: p.y * k }));
+        const tl = turn(trim);
         for (const p of tl) R = Math.max(R, p.x);
         const tint = color.clone().lerp(new T.Color(TRIM_SAND), TRIM_MIX);
         addSolid(tl, tint, tint.clone().lerp(panel(), 0.4), i);

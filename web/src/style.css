@@ -268,3 +268,4 @@ dialog.view3d::backdrop { background: rgba(0,0,0,.35); }
   dialog.view3d { width: 100vw; height: 100dvh; border-radius: 0; border: 0; }
   .v3-head h2 { display: none; }
 }
+.icon-btn.sm.on svg { stroke: var(--accent); }

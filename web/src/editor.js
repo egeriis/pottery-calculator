@@ -76,6 +76,11 @@ function toggleHidden(i) {
     if (next >= 0) setActive(next);
   }
 }
+// Upside down: the layer is drawn turned over within its own height, rim on the base line.
+function toggleUpsideDown(i) {
+  const l = doc.layers[i];
+  if (l.upsideDown) delete l.upsideDown; else l.upsideDown = true;
+}
 // The trim outline is the clay as thrown, so it's only drawn and edited in the Thrown view.
 const showTrim = () => prefs.view === 'thrown' && hasTrimOutline(state);
 const line = (which = selLine) => (which === 'trimPts' ? (showTrim() ? state.trimPts : []) : state.pts);
@@ -281,10 +286,14 @@ function render() {
     R *= kT; Ht *= kT;
     const padX = 84, padT = 44, padB = 44;
     const s = Math.min((w - 2 * padX) / (2 * R), (h - padT - padB) / Ht);
-    fit = { s, cx: w / 2, baseY: padT + Ht * s + (h - padT - padB - Ht * s) / 2 };
+    // flipH: the height an upside-down layer turns over in, held still while dragging
+    fit = { s, cx: w / 2, baseY: padT + Ht * s + (h - padT - padB - Ht * s) / 2, flipH: r.H };
   }
   const { s, cx, baseY } = fit;
   const X = x => cx + x * s, Y = y => baseY - y * s;
+  // Heights of the selected layer: model y (fired cm) shown at scale k, turned over if upside down.
+  const flip = !!state.upsideDown, fH = fit.flipH;
+  const YY = (y, k = kp) => baseY - (flip ? fH - y : y) * k * s;
 
   svg.textContent = '';
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
@@ -305,22 +314,24 @@ function render() {
   for (let c = cmB; c <= cmT; c++) g.append(el('line', { x1: 0, x2: w, y1: Y(c), y2: Y(c), stroke: c % 5 ? 'var(--grid)' : 'var(--grid-strong)' }));
   svg.append(g);
 
-  const P = (p, k) => `${X(p.x * k).toFixed(2)},${Y(p.y * k).toFixed(2)}`;
-  const Pm = (p, k) => `${X(-p.x * k).toFixed(2)},${Y(p.y * k).toFixed(2)}`;
-  const mirrored = (chain, k) => 'M' + chain.map(p => P(p, k)).join('L') + 'L' + chain.slice().reverse().map(p => Pm(p, k)).join('L') + 'Z';
+  const P = (p, k, yf = YY) => `${X(p.x * k).toFixed(2)},${yf(p.y, k).toFixed(2)}`;
+  const Pm = (p, k, yf = YY) => `${X(-p.x * k).toFixed(2)},${yf(p.y, k).toFixed(2)}`;
+  const mirrored = (chain, k, yf) => 'M' + chain.map(p => P(p, k, yf)).join('L') + 'L' + chain.slice().reverse().map(p => Pm(p, k, yf)).join('L') + 'Z';
 
   // other layers: a light section in their colour, named at the rim; click one to select it
   for (const o of others) {
     const col = layerColor(o.i), chain = o.r.ok ? o.r.clayChain : o.r.outer;
+    const oY = (y, k) => baseY - (o.l.upsideDown ? o.r.H - y : y) * k * s;
     const g2 = el('g', { 'data-layer': o.i, style: 'cursor:pointer' });
-    g2.append(el('path', { d: mirrored(chain, kp), fill: col, 'fill-opacity': .13, stroke: col, 'stroke-width': 1.5, 'stroke-linejoin': 'round', opacity: .85 }));
+    g2.append(el('path', { d: mirrored(chain, kp, oY), fill: col, 'fill-opacity': .13, stroke: col, 'stroke-width': 1.5, 'stroke-linejoin': 'round', opacity: .85 }));
     const rim = o.l.pts[o.l.pts.length - 1];
-    g2.append(label(X(Math.max(rim.x, 0.3) * kp) + 6, Y(rim.y * kp) - 6, layerName(o.l, o.i), 'start', col));
+    g2.append(label(X(Math.max(rim.x, 0.3) * kp) + 6, oY(rim.y, kp) - 6, layerName(o.l, o.i), 'start', col));
     svg.append(g2);
   }
 
   // water to the fill line
-  if (r.ok && r.cavFill.length > 1 && r.fillLevel > state.floor) {
+  // (not drawn upside down, where it would hang from the floor; the capacity stays the same)
+  if (r.ok && !flip && r.cavFill.length > 1 && r.fillLevel > state.floor) {
     svg.append(el('path', { d: mirrored(r.cavFill, kp), fill: 'var(--water-fill)' }));
     const top = { x: r.fillLineR, y: r.fillLevel };
     svg.append(el('line', { x1: X(-top.x * kp), x2: X(top.x * kp), y1: Y(top.y * kp), y2: Y(top.y * kp), stroke: 'var(--water)', 'stroke-width': 1.5, 'stroke-dasharray': '5 4' }));
@@ -334,15 +345,15 @@ function render() {
   // trim outline (Thrown view only): the clay before trimming, as a grey dashed line like the
   // other state's outline, hatched where it's trimmed away
   if (r.trimLoop && showTrim()) {
-    const loop = (k, sgn) => 'M' + r.trimLoop.map(p => `${X(sgn * p.x * k).toFixed(2)},${Y(p.y * k).toFixed(2)}`).join('L') + 'Z';
+    const loop = (k, sgn) => 'M' + r.trimLoop.map(p => `${X(sgn * p.x * k).toFixed(2)},${YY(p.y, k).toFixed(2)}`).join('L') + 'Z';
     const tp = sampleOuter(state.trimPts, 24);
-    const tline = sgn => 'M' + tp.map(p => `${X(sgn * p.x * kp).toFixed(2)},${Y(p.y * kp).toFixed(2)}`).join('L');
+    const tline = sgn => 'M' + tp.map(p => `${X(sgn * p.x * kp).toFixed(2)},${YY(p.y).toFixed(2)}`).join('L');
     for (const sgn of [1, -1]) {
       svg.append(el('path', { d: loop(kp, sgn), fill: 'url(#trimHatch)', opacity: .75 }));
       svg.append(el('path', { d: tline(sgn), fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 1.3, 'stroke-dasharray': '6 5' }));
     }
     const wide = tp.reduce((m, p) => (p.x > m.x ? p : m), tp[0]);
-    svg.append(label(X(wide.x * kp) + 10, Y(wide.y * kp) + 4, 'trimmed away', 'start', 'var(--ghost)'));
+    svg.append(label(X(wide.x * kp) + 10, YY(wide.y) + 4, 'trimmed away', 'start', 'var(--ghost)'));
   }
 
   // ghost outline: left wall down, across the base, right wall up
@@ -350,19 +361,26 @@ function render() {
   svg.append(el('path', { d: gd, fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 1.3, 'stroke-dasharray': '6 5' }));
 
   // centre axis
-  svg.append(el('line', { x1: cx, x2: cx, y1: Y(r.H * kT) - 24, y2: baseY + 12, stroke: 'var(--muted)', 'stroke-width': 1, 'stroke-dasharray': '10 4 2 4', opacity: .6 }));
+  svg.append(el('line', { x1: cx, x2: cx, y1: Y(Math.max(r.H, fH) * kT) - 24, y2: baseY + 12, stroke: 'var(--muted)', 'stroke-width': 1, 'stroke-dasharray': '10 4 2 4', opacity: .6 }));
 
   // dimensions in the displayed state: outside, then inside in blue
   const rim = pts[pts.length - 1], base = pts[0];
-  const topY = Y(Math.max(r.H * Math.max(kp, kg), ...pts.map(p => p.y + Math.max(0, p.hin.dy)).map(v => v * kp)));
   const rimOnTop = rim.y >= r.H - 1e-6;
-  if (rim.x > 0.02) hDim(X(-rim.x * kp), X(rim.x * kp), rimOnTop ? Math.min(topY, Y(r.H * kp)) - 16 : Y(rim.y * kp) - 10, `Ø ${fx(rim.x * 2 * kp)}`, r.ok && !r.closed && `in ${fx(r.inRimR * 2 * kp)}`);
-  hDim(X(-base.x * kp), X(base.x * kp), baseY + 20, `Ø ${fx(base.x * 2 * kp)}`, r.ok && `floor in ${fx(r.inFloorR * 2 * kp)}`, true);
-  if (r.maxR - Math.max(rim.x, base.x) > 0.02) {
-    hDim(X(-r.maxR * kp), X(r.maxR * kp), Y(r.maxY * kp), `Ø ${fx(r.maxR * 2 * kp)}`, r.ok && `in ${fx(r.inMaxR * 2 * kp)}`);
+  const rimIn = r.ok && !r.closed && `in ${fx(r.inRimR * 2 * kp)}`, floorIn = r.ok && `floor in ${fx(r.inFloorR * 2 * kp)}`;
+  if (!flip) {
+    const topY = Y(Math.max(r.H * Math.max(kp, kg), ...pts.map(p => p.y + Math.max(0, p.hin.dy)).map(v => v * kp)));
+    if (rim.x > 0.02) hDim(X(-rim.x * kp), X(rim.x * kp), rimOnTop ? Math.min(topY, Y(r.H * kp)) - 16 : Y(rim.y * kp) - 10, `Ø ${fx(rim.x * 2 * kp)}`, rimIn);
+    hDim(X(-base.x * kp), X(base.x * kp), baseY + 20, `Ø ${fx(base.x * 2 * kp)}`, floorIn, true);
+  } else {
+    // upside down: the rim is at the bottom and the base on top
+    if (rim.x > 0.02) hDim(X(-rim.x * kp), X(rim.x * kp), rimOnTop ? Math.max(baseY, YY(rim.y)) + 20 : YY(rim.y) + 20, `Ø ${fx(rim.x * 2 * kp)}`, rimIn, true);
+    hDim(X(-base.x * kp), X(base.x * kp), Math.min(YY(0), YY(0, kg)) - 16, `Ø ${fx(base.x * 2 * kp)}`, floorIn);
   }
-  vDim(X(r.maxR * kT) + 26, baseY, Y(r.H * kp), fx(r.H * kp), 'start', 'var(--ink)');
-  if (r.ok) vDim(X(-r.maxR * kT) - 26, Y(state.floor * kp), Y(r.brim * kp), `depth ${fx(r.depth * kp)}`, 'end', 'var(--water)');
+  if (r.maxR - Math.max(rim.x, base.x) > 0.02) {
+    hDim(X(-r.maxR * kp), X(r.maxR * kp), YY(r.maxY), `Ø ${fx(r.maxR * 2 * kp)}`, r.ok && `in ${fx(r.inMaxR * 2 * kp)}`);
+  }
+  vDim(X(r.maxR * kT) + 26, YY(0), YY(r.H), fx(r.H * kp), 'start', 'var(--ink)');
+  if (r.ok) vDim(X(-r.maxR * kT) - 26, YY(state.floor), YY(r.brim), `depth ${fx(r.depth * kp)}`, 'end', 'var(--water)');
 
   // handles and anchors
   if (editing) {
@@ -376,7 +394,7 @@ function render() {
           if ((i === 0 && side === 'hin') || (i === lp.length - 1 && side === 'hout')) continue;
           const hd = p[side];
           if (hlen(hd) < 1e-6) continue;
-          const ax = X(p.x * kp), ay = Y(p.y * kp), hx = X((p.x + hd.dx) * kp), hy = Y((p.y + hd.dy) * kp);
+          const ax = X(p.x * kp), ay = YY(p.y), hx = X((p.x + hd.dx) * kp), hy = YY(p.y + hd.dy);
           hg.append(el('line', { x1: ax, y1: ay, x2: hx, y2: hy, stroke: 'var(--accent)', 'stroke-width': 1, opacity: sel ? 1 : .4 }));
           const c = el('g', { 'data-h': `${which},${i},${side}`, style: 'cursor:grab', opacity: sel ? 1 : .55 });
           c.append(el('circle', { cx: hx, cy: hy, r: 11, fill: 'transparent' }));
@@ -387,7 +405,7 @@ function render() {
       svg.append(hg);
       lp.forEach((p, i) => {
         const end = i === 0 || i === lp.length - 1, sel = which === selLine && i === selected;
-        const ax = X(p.x * kp), ay = Y(p.y * kp), rr = (sel ? 7.5 : 6) * (trim ? .85 : 1);
+        const ax = X(p.x * kp), ay = YY(p.y), rr = (sel ? 7.5 : 6) * (trim ? .85 : 1);
         const c = el('g', { 'data-i': `${which},${i}`, style: 'cursor:grab' });
         c.append(el('circle', { cx: ax, cy: ay, r: 14, fill: 'transparent' }));
         const look = { fill: end ? 'var(--panel)' : ink, stroke: sel ? 'var(--accent)' : ink, 'stroke-width': end || sel ? 2.5 : 1.5 };
@@ -526,6 +544,9 @@ const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 const ICON_EYE = '<svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>';
 const ICON_EYE_OFF = '<svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><path d="M4 4l16 16"/></svg>';
 const ICON_PEN = '<svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/></svg>';
+// a pot standing on the line: open at the top, or turned over onto its rim
+const ICON_UPRIGHT = '<svg viewBox="0 0 24 24"><path d="M6 5c0 7 1.5 11 6 11s6-4 6-11"/><path d="M3.5 20h17"/></svg>';
+const ICON_UPSIDE_DOWN = '<svg viewBox="0 0 24 24"><path d="M6 17c0-7 1.5-11 6-11s6 4 6 11"/><path d="M3.5 20h17"/></svg>';
 const ICON_X = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
 // The layers card: every layer with its own capacity and clay, and the clay for all of them.
@@ -542,6 +563,7 @@ function renderLayers(r) {
     return `<li class="layer${i === active ? ' on' : ''}${l.hidden ? ' off' : ''}">
       <button class="layer-pick" data-pick="${i}" aria-pressed="${i === active}"><i class="sw" style="background:${layerColor(i)}"></i>${nm}<span class="lmeta">${vol(lr.brimVol)} · ${wt(c.total)}</span></button>
       <button class="icon-btn sm" data-eye="${i}" title="${l.hidden ? 'Show this layer' : 'Hide this layer'}" aria-label="${l.hidden ? 'Show' : 'Hide'} ${esc(layerName(l, i))}">${l.hidden ? ICON_EYE_OFF : ICON_EYE}</button>
+      <button class="icon-btn sm${l.upsideDown ? ' on' : ''}" data-flip="${i}" aria-pressed="${!!l.upsideDown}" title="${l.upsideDown ? 'Upside down, as thrown. Turn right side up' : 'Right side up. Turn upside down, for forms thrown upside down'}" aria-label="${esc(layerName(l, i))} upside down">${l.upsideDown ? ICON_UPSIDE_DOWN : ICON_UPRIGHT}</button>
       <button class="icon-btn sm" data-ren="${i}" title="Rename" aria-label="Rename ${esc(layerName(l, i))}">${ICON_PEN}</button>
       ${many ? `<button class="icon-btn sm" data-del="${i}" title="Delete this layer" aria-label="Delete ${esc(layerName(l, i))}">${ICON_X}</button>` : ''}
     </li>`;
@@ -563,6 +585,7 @@ $('layerList').addEventListener('click', e => {
   if (!b || e.target.closest('[data-layer-name]')) return;
   if (b.dataset.pick != null) { setActive(+b.dataset.pick); fit = null; render(); }
   else if (b.dataset.eye != null) { toggleHidden(+b.dataset.eye); fit = null; render(); persist(); }
+  else if (b.dataset.flip != null) { toggleUpsideDown(+b.dataset.flip); fit = null; render(); persist(); }
   else if (b.dataset.ren != null) { renamingLayer = +b.dataset.ren; render(); }
   else if (b.dataset.del != null) {
     const i = +b.dataset.del, dlg = $('confirmDlg');
@@ -589,7 +612,9 @@ function toModel(e) {
   const snap = v => Math.round(v * 20) / 20; // 0.5 mm in the displayed scale
   return {
     x: snap((e.clientX - rect.left - fit.cx) / fit.s) / kp,
-    y: snap((fit.baseY - (e.clientY - rect.top)) / fit.s) / kp,
+    y: state.upsideDown
+      ? fit.flipH - snap((fit.baseY - (e.clientY - rect.top)) / fit.s) / kp
+      : snap((fit.baseY - (e.clientY - rect.top)) / fit.s) / kp,
   };
 }
 

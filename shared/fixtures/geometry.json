@@ -1380,6 +1380,7 @@
           {
             "name": "Layer 1",
             "hidden": false,
+            "upsideDown": false,
             "brimVol": 402.6124779015952,
             "rawClayTotal": 496.8623102951169,
             "wall": 0.55
@@ -1693,6 +1694,7 @@
           {
             "name": "Layer 1",
             "hidden": false,
+            "upsideDown": false,
             "brimVol": 1182.973980251286,
             "rawClayTotal": 815.9210907442273,
             "wall": 0.55
@@ -1700,6 +1702,7 @@
           {
             "name": "Medium",
             "hidden": false,
+            "upsideDown": false,
             "brimVol": 509.00104673434197,
             "rawClayTotal": 576.8449126504585,
             "wall": 0.5
@@ -1707,8 +1710,215 @@
           {
             "name": "Small",
             "hidden": true,
+            "upsideDown": false,
             "brimVol": 146.9370874491494,
             "rawClayTotal": 207.3407562651026,
+            "wall": 0.55
+          }
+        ]
+      }
+    },
+    {
+      "label": "version 3 file with an upside-down layer",
+      "file": {
+        "app": "pottery-planner",
+        "version": 3,
+        "units": "fired cm",
+        "name": "Lidded jar",
+        "shrink": 12,
+        "wall": 0.55,
+        "floor": 0.7,
+        "fill": 1,
+        "density": 1.9,
+        "trim": 10,
+        "pts": [
+          {
+            "x": 3.8,
+            "y": 0,
+            "type": "smooth",
+            "hin": {
+              "dx": 0,
+              "dy": 0
+            },
+            "hout": {
+              "dx": 0.20000000000000018,
+              "dy": 1
+            }
+          },
+          {
+            "x": 4.4,
+            "y": 3,
+            "type": "smooth",
+            "hout": {
+              "dx": 0.09502574828434363,
+              "dy": 1.3303604759808108
+            },
+            "hin": {
+              "dx": -0.07265801963485437,
+              "dy": -1.017212274887961
+            }
+          },
+          {
+            "x": 4.3,
+            "y": 7,
+            "type": "smooth",
+            "hout": {
+              "dx": -0.0573343299123055,
+              "dy": 1.0033507734653453
+            },
+            "hin": {
+              "dx": 0.07609015441772288,
+              "dy": -1.3315777023101492
+            }
+          },
+          {
+            "x": 4,
+            "y": 10,
+            "type": "smooth",
+            "hout": {
+              "dx": 0,
+              "dy": 0
+            },
+            "hin": {
+              "dx": 0.09999999999999994,
+              "dy": -1
+            }
+          }
+        ],
+        "layers": [
+          {
+            "name": "Body",
+            "shrink": 12,
+            "wall": 0.55,
+            "floor": 0.7,
+            "fill": 1,
+            "density": 1.9,
+            "trim": 10,
+            "pts": [
+              {
+                "x": 3.8,
+                "y": 0,
+                "type": "smooth",
+                "hin": {
+                  "dx": 0,
+                  "dy": 0
+                },
+                "hout": {
+                  "dx": 0.20000000000000018,
+                  "dy": 1
+                }
+              },
+              {
+                "x": 4.4,
+                "y": 3,
+                "type": "smooth",
+                "hout": {
+                  "dx": 0.09502574828434363,
+                  "dy": 1.3303604759808108
+                },
+                "hin": {
+                  "dx": -0.07265801963485437,
+                  "dy": -1.017212274887961
+                }
+              },
+              {
+                "x": 4.3,
+                "y": 7,
+                "type": "smooth",
+                "hout": {
+                  "dx": -0.0573343299123055,
+                  "dy": 1.0033507734653453
+                },
+                "hin": {
+                  "dx": 0.07609015441772288,
+                  "dy": -1.3315777023101492
+                }
+              },
+              {
+                "x": 4,
+                "y": 10,
+                "type": "smooth",
+                "hout": {
+                  "dx": 0,
+                  "dy": 0
+                },
+                "hin": {
+                  "dx": 0.09999999999999994,
+                  "dy": -1
+                }
+              }
+            ]
+          },
+          {
+            "name": "Lid",
+            "shrink": 12,
+            "wall": 0.55,
+            "floor": 0.7,
+            "fill": 1,
+            "density": 1.9,
+            "trim": 10,
+            "pts": [
+              {
+                "x": 1.5,
+                "y": 0,
+                "type": "smooth",
+                "hin": {
+                  "dx": 0,
+                  "dy": 0
+                },
+                "hout": {
+                  "dx": 0.7666666666666666,
+                  "dy": 0.39999999999999997
+                }
+              },
+              {
+                "x": 3.8,
+                "y": 1.2,
+                "type": "smooth",
+                "hout": {
+                  "dx": 0.2744042619717689,
+                  "dy": 0.1892443186012199
+                },
+                "hin": {
+                  "dx": -0.7118662193074374,
+                  "dy": -0.4909422202120257
+                }
+              },
+              {
+                "x": 4.4,
+                "y": 2,
+                "type": "smooth",
+                "hout": {
+                  "dx": 0,
+                  "dy": 0
+                },
+                "hin": {
+                  "dx": -0.20000000000000018,
+                  "dy": -0.26666666666666666
+                }
+              }
+            ],
+            "upsideDown": true
+          }
+        ]
+      },
+      "expected": {
+        "name": "Lidded jar",
+        "layers": [
+          {
+            "name": "Body",
+            "hidden": false,
+            "upsideDown": false,
+            "brimVol": 402.6124779015952,
+            "rawClayTotal": 496.8623102951169,
+            "wall": 0.55
+          },
+          {
+            "name": "Lid",
+            "hidden": false,
+            "upsideDown": true,
+            "brimVol": 36.027976032340455,
+            "rawClayTotal": 119.9124670144191,
             "wall": 0.55
           }
         ]
@@ -1859,6 +2069,7 @@
           {
             "name": "Fine",
             "hidden": false,
+            "upsideDown": false,
             "brimVol": 370.11155403833646,
             "rawClayTotal": 594.8834517802039,
             "wall": 0.7

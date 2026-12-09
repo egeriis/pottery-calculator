@@ -129,6 +129,22 @@ test('layers: each layer keeps its own pot and survives the file format', async 
   assert.ok(t.layers[1].clay.fromOutline);
   assert.ok(Math.abs(t.clay - t.layers.reduce((a, x) => a + x.clay.total, 0)) < 1e-9);
 
+  // upside down: saved per layer, sizes and clay unchanged
+  const turned = g.clone(back);
+  turned.layers[1].upsideDown = true;
+  const tf = JSON.parse(JSON.stringify(g.toPotFile(turned)));
+  assert.equal(tf.layers[1].upsideDown, true);
+  assert.equal(tf.layers[0].upsideDown, undefined);
+  assert.equal(tf.upsideDown, undefined);
+  assert.equal(g.sanitize(tf).layers[1].upsideDown, true);
+  assert.deepEqual(g.compute(turned.layers[1]).brimVol, t.layers[1].r.brimVol);
+  assert.equal(g.newLayer(turned.layers[1]).upsideDown, undefined);
+  // a single upside-down layer needs the layers list to remember it
+  const one = g.sanitize(g.clone(g.DEFAULT_DESIGN));
+  one.layers[0].upsideDown = true;
+  assert.equal(g.toPotFile(one).version, 3);
+  assert.equal(g.sanitize(g.toPotFile(one)).layers[0].upsideDown, true);
+
   // a broken layer is dropped, not the design; no usable layers falls back to the top level
   assert.equal(g.sanitize({ ...f, layers: [f.layers[0], { pts: [] }] }).layers.length, 1);
   assert.equal(g.sanitize({ ...f, layers: [] }).layers.length, 1);

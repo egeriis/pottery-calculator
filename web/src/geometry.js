@@ -37,7 +37,7 @@ function cleanAnchors(list, max) {
   return pts;
 }
 
-// One pot from a file: { name, shrink, wall, floor, fill, density, trim, pts[, trimPts, trimOff, hidden] },
+// One pot from a file: { name, shrink, wall, floor, fill, density, trim, pts[, trimPts, trimOff, hidden, upsideDown] },
 // or null. `name` is the layer's own name ('' for none, shown as "Layer 1" and so on).
 // trimPts, the optional trim outline, is left out when there isn't one. trimOff: true keeps
 // a drawn outline while it's switched off, so switching it back on brings it back.
@@ -53,6 +53,9 @@ export function sanitizeLayer(o) {
   if (trimPts) out.trimPts = trimPts;
   if (trimPts && o.trimOff === true) out.trimOff = true;
   if (o.hidden === true) out.hidden = true;
+  // upsideDown: thrown upside down, so drawn with the rim on the base line. Only the drawing
+  // and the 3D view turn over; the pot's own sizes, capacity and clay don't change.
+  if (o.upsideDown === true) out.upsideDown = true;
   return out;
 }
 
@@ -66,7 +69,7 @@ export function sanitize(o) {
   if (!layers.length) {
     const only = sanitizeLayer(o);
     if (!only) return null;
-    only.name = ''; delete only.hidden;
+    only.name = ''; delete only.hidden; delete only.upsideDown;
     layers = [only];
   }
   return { name: typeof o.name === 'string' && o.name ? o.name : DEFAULT_DESIGN.name, layers };
@@ -87,8 +90,9 @@ function layerFields(l) {
 }
 
 // True when a design needs the layers list in its file: more than one layer, or a single
-// layer that has been named or hidden. Otherwise it's saved exactly as before layers.
-export const needsLayers = d => d.layers.length > 1 || !!d.layers[0].name || !!d.layers[0].hidden;
+// layer that has been named, hidden or turned upside down. Otherwise it's saved exactly as
+// before layers.
+export const needsLayers = d => d.layers.length > 1 || !!d.layers[0].name || !!d.layers[0].hidden || !!d.layers[0].upsideDown;
 
 // The shared design format: what .pot.json files hold, and what the database stores
 // in designs.data (without the name, which has its own column there). The first layer is
@@ -103,6 +107,7 @@ export function toPotFile(design) {
       const o = {};
       if (l.name) o.name = l.name;
       if (l.hidden) o.hidden = true;
+      if (l.upsideDown) o.upsideDown = true;
       return { ...o, ...layerFields(l) };
     });
   }
@@ -116,7 +121,7 @@ export function newLayer(from) {
   for (const p of l.pts) { p.x *= f; p.y *= f; p.hin.dx *= f; p.hin.dy *= f; p.hout.dx *= f; p.hout.dy *= f; }
   l.pts[0].x = Math.max(0.3, l.pts[0].x);
   l.name = '';
-  delete l.trimPts; delete l.trimOff; delete l.hidden;
+  delete l.trimPts; delete l.trimOff; delete l.hidden; delete l.upsideDown;
   return l;
 }
 
