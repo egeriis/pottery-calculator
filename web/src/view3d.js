@@ -3,6 +3,9 @@
 // opens a quarter so the walls, floor and any nested layers show. three.js is loaded only
 // when the view is first opened. The iPhone app draws the same thing (Pot3DView.swift).
 import { compute, shrinkFactor } from './geometry.js';
+// Thrown view: a layer's trim allowance is drawn in its colour mixed this far toward a
+// pale sand, so it reads as the same clay but clearly not part of the finished pot.
+export const TRIM_SAND = '#e3c49b', TRIM_MIX = 0.5;
 import { layerColor } from './colors.js';
 
 // The closed cross-section of one layer, from the centre of the base round the clay and
@@ -13,6 +16,14 @@ export function sectionLoop(r) {
   const end = r.ok ? r.inner[0].y : chain[chain.length - 1].y;
   const loop = [{ x: 0, y: 0 }, ...chain, { x: 0, y: end }];
   // drop repeated points, so every segment has a direction
+  return loop.filter((p, i) => i === 0 || Math.hypot(p.x - loop[i - 1].x, p.y - loop[i - 1].y) > 1e-4);
+}
+
+// The clay a trim outline adds outside the wall, closed along the base line, or null.
+// Same direction as sectionLoop: up the outside, down the inside.
+export function trimSectionLoop(r) {
+  if (!r.trimLoop || r.trimVol <= 0) return null;
+  const loop = [...r.trimLoop, r.trimLoop[0]];
   return loop.filter((p, i) => i === 0 || Math.hypot(p.x - loop[i - 1].x, p.y - loop[i - 1].y) > 1e-4);
 }
 
@@ -89,11 +100,7 @@ export function createView3d({ getDesign, getView }) {
     const deg = Math.PI / 180;
     const a0 = cut ? 280 * deg : 0, a1 = cut ? 550 * deg : 2 * Math.PI;
     let R = 0.1, H = 0.1;
-    for (const { l, i } of layers) {
-      const k = view === 'thrown' ? shrinkFactor(l) : 1;
-      const loop = sectionLoop(compute(l)).map(p => ({ x: p.x * k, y: p.y * k }));
-      for (const p of loop) { R = Math.max(R, p.x); H = Math.max(H, p.y); }
-      const color = new T.Color(cssColor(layerColor(i)));
+    const addSolid = (loop, color, capColor, i) => {
       // later layers win where two share a surface (pots on the same base, say)
       const mat = new T.MeshStandardMaterial({ color, roughness: 0.82, metalness: 0, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -i, polygonOffsetUnits: -4 * i });
       const { pos, nor } = latheMesh(loop, a0, a1, cut ? 72 : 96);
@@ -104,13 +111,29 @@ export function createView3d({ getDesign, getView }) {
       if (cut) {
         // the cut faces show the section, lighter than the outside
         const shape = new T.Shape(loop.map(p => new T.Vector2(p.x, p.y)));
-        // (the first layer's matches the section fill of the drawing)
-        const capColor = i === 0 ? new T.Color(cssColor('var(--clay-fill)')) : color.clone().lerp(new T.Color(cssColor('var(--panel)')), 0.5);
         for (const a of [a0, a1]) {
           const cg = new T.ShapeGeometry(shape);
           cg.rotateY(a);
           group.add(new T.Mesh(cg, new T.MeshStandardMaterial({ color: capColor, roughness: 1, side: T.DoubleSide })));
         }
+      }
+    };
+    const panel = () => new T.Color(cssColor('var(--panel)'));
+    for (const { l, i } of layers) {
+      const k = view === 'thrown' ? shrinkFactor(l) : 1;
+      const r = compute(l);
+      const loop = sectionLoop(r).map(p => ({ x: p.x * k, y: p.y * k }));
+      for (const p of loop) { R = Math.max(R, p.x); H = Math.max(H, p.y); }
+      const color = new T.Color(cssColor(layerColor(i)));
+      // (the first layer's cut face matches the section fill of the drawing)
+      addSolid(loop, color, i === 0 ? new T.Color(cssColor('var(--clay-fill)')) : color.clone().lerp(panel(), 0.5), i);
+      // thrown: the clay that will be trimmed away, around the foot, in a lighter tint
+      const trim = view === 'thrown' && trimSectionLoop(r);
+      if (trim) {
+        const tl = trim.map(p => ({ x: p.x * k, y: p.y * k }));
+        for (const p of tl) R = Math.max(R, p.x);
+        const tint = color.clone().lerp(new T.Color(TRIM_SAND), TRIM_MIX);
+        addSolid(tl, tint, tint.clone().lerp(panel(), 0.4), i);
       }
     }
     group.position.y = -H / 2;

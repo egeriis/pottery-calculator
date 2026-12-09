@@ -14,7 +14,10 @@ final class EditorModel {
   var selLine: PotLayer.Line = .wall
   var editing = false
   var dragging = false
-  var fired = true
+  var fired = true {
+    // the trim outline is only shown and edited in the Thrown view
+    didSet { if fired && selLine == .trim { select(.wall, -1) } }
+  }
   @ObservationIgnored private var cached: Results?
 
   init(design: Design) { self.design = design }
@@ -38,7 +41,11 @@ final class EditorModel {
 
   func select(_ line: PotLayer.Line, _ i: Int) { selLine = line; selected = i }
   /// The outline the selection is on.
-  var selAnchors: [PotteryKit.Anchor] { layer.anchors(selLine) }
+  var selAnchors: [PotteryKit.Anchor] { shown(selLine) }
+  /// The trim outline is the clay as thrown, so it's only drawn and edited in the Thrown view.
+  var showTrim: Bool { !fired && layer.hasTrimOutline }
+  /// An outline's points as drawn now: none for the trim outline in the Fired view.
+  func shown(_ line: PotLayer.Line) -> [PotteryKit.Anchor] { line == .trim && fired ? [] : layer.anchors(line) }
 
   /// The other layers that are shown, with their results, drawn behind the selected one.
   var others: [(i: Int, layer: PotLayer, r: Results)] {
@@ -155,6 +162,9 @@ struct EditorView: View {
       if Screenshots.scene != nil {
         m.editing = true
         if Screenshots.scene == "layers" { m.active = d.layers.count - 1 }
+        // the trim outline shows in the Thrown view only
+        if Screenshots.scene == "trim" || Screenshots.scene == "3d-trim" { m.fired = false }
+        if Screenshots.scene == "trim-fired" { m.fired = true }
         if Screenshots.scene == "trim" { m.select(.trim, 1) } else { m.selected = m.layer.pts.count - 1 }
       }
       ed = m
@@ -192,6 +202,7 @@ private struct EditorContent: View {
   let volUnit: VolumeUnit
   let wUnit: WeightUnit
   let commit: () -> Void
+  @AppStorage("view") private var viewMode = "fired"
 
   private static let trimPresets: [(Double, String)] = [
     (0, "None"), (10, "Mug or cylinder · 10%"), (25, "Casserole · 25%"), (50, "Tall jar or vase · 50%"),
@@ -437,7 +448,7 @@ private struct EditorContent: View {
     let n = a.count, i = ed.selected
     let hasSel = i >= 0 && i < n, isEnd = i == 0 || i == n - 1
     let mode: PointMode? = hasSel ? (isEnd && ed.layer.pointMode(i, line: line) == .sharp ? .smooth : ed.layer.pointMode(i, line: line)) : nil
-    let hasTrim = ed.layer.hasTrimOutline
+    let hasTrim = ed.showTrim
     func tool(_ icon: String, _ label: String, on: Bool = false, enabled: Bool = true, role: ButtonRole? = nil, _ act: @escaping () -> Void) -> some View {
       Button(role: role, action: act) {
         Image(systemName: icon).font(.system(size: 16, weight: .medium))
@@ -467,9 +478,13 @@ private struct EditorContent: View {
         ed.layer.setPointMode(i, .straight, line: line); commit()
       }
       Divider().frame(height: 26).padding(.horizontal, 3)
-      tool("square.bottomhalf.filled", hasTrim ? "Switch trim outline off" : "Draw trim outline", on: hasTrim) {
-        if hasTrim { ed.layer.removeTrimOutline(); ed.select(.wall, -1) }
-        else { ed.layer.addTrimOutline(); ed.select(.trim, 1) }
+      tool("square.bottomhalf.filled", hasTrim ? "Switch trim outline off" : ed.fired ? "Trim outline, in the Thrown view" : "Draw trim outline", on: hasTrim) {
+        // in the Fired view, Trim first switches to Thrown, where the outline is drawn
+        if ed.fired {
+          ed.fired = false; viewMode = "thrown"
+          if ed.layer.hasTrimOutline { return }
+        } else if hasTrim { ed.layer.removeTrimOutline(); ed.select(.wall, -1); commit(); return }
+        ed.layer.addTrimOutline(); ed.select(.trim, 1)
         commit()
       }
       let count = line == .trim ? n : n - 2, maxCount = line == .trim ? PotLayer.maxTrimPoints : PotLayer.maxWallPoints
@@ -492,7 +507,7 @@ private struct EditorContent: View {
       Text("\(name): radius \(Format.fx(p.x * ed.k)) · height \(Format.fx(p.y * ed.k)) cm")
         .font(.caption).monospacedDigit()
     } else {
-      Text("Tap a point to select it, then drag it or its handles anywhere, even to the centre line to close the form. Double-tap the wall to add a point. The trim tool draws the clay as thrown, before trimming.")
+      Text("Tap a point to select it, then drag it or its handles anywhere, even to the centre line to close the form. Double-tap the wall to add a point. The trim tool draws the clay as thrown, before trimming, in the Thrown view.")
         .font(.caption).foregroundStyle(.secondary)
     }
   }

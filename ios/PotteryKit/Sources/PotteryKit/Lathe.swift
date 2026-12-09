@@ -19,6 +19,18 @@ public enum Lathe {
     return out
   }
 
+  /// The clay a trim outline adds outside the wall, closed along the base line; empty without
+  /// one. Same direction as sectionLoop: up the outside, down the inside.
+  public static func trimSectionLoop(_ r: Results) -> [P] {
+    guard r.trimLoop.count > 2, r.trimVol > 0 else { return [] }
+    var out: [P] = []
+    for p in r.trimLoop + [r.trimLoop[0]] {
+      if let q = out.last, hypot(p.x - q.x, p.y - q.y) <= 1e-4 { continue }
+      out.append(P(x: p.x, y: p.y))
+    }
+    return out
+  }
+
   public struct Mesh: Sendable {
     /// x, y, z per vertex; three vertices per triangle.
     public var positions: [Float] = []

@@ -148,15 +148,15 @@ struct ProfileCanvas: View {
       ctx.stroke(path, with: .color(.red), lineWidth: 1.6)
     }
 
-    // trim outline: the clay as thrown, before trimming, hatched where it's trimmed away
-    if !r.trimLoop.isEmpty {
+    // trim outline (Thrown view only): the clay before trimming, as a grey dashed line like the
+    // other state's outline, hatched where it's trimmed away
+    if !r.trimLoop.isEmpty && ed.showTrim {
       let tp = Geometry.sampleOuter(ed.layer.trimPts, per: 24)
       for sgn in [1.0, -1.0] {
         var region = Path()
         region.move(to: CGPoint(x: X(sgn * r.trimLoop[0].x * kp), y: Y(r.trimLoop[0].y * kp)))
         for q in r.trimLoop.dropFirst() { region.addLine(to: CGPoint(x: X(sgn * q.x * kp), y: Y(q.y * kp))) }
         region.closeSubpath()
-        ctx.fill(region, with: .color(clayFill.opacity(0.35)))
         let box = region.boundingRect
         ctx.drawLayer { layer in
           layer.clip(to: region)
@@ -166,12 +166,12 @@ struct ProfileCanvas: View {
             hatch.move(to: CGPoint(x: x, y: box.maxY)); hatch.addLine(to: CGPoint(x: x + box.height, y: box.minY))
             x += 6
           }
-          layer.stroke(hatch, with: .color(clay.opacity(0.8)), lineWidth: 1)
+          layer.stroke(hatch, with: .color(.gray.opacity(0.75)), lineWidth: 1)
         }
         var outline = Path()
         outline.move(to: CGPoint(x: X(sgn * tp[0].x * kp), y: Y(tp[0].y * kp)))
         for q in tp.dropFirst() { outline.addLine(to: CGPoint(x: X(sgn * q.x * kp), y: Y(q.y * kp))) }
-        ctx.stroke(outline, with: .color(clay), style: StrokeStyle(lineWidth: 1.4, dash: [4, 3]))
+        ctx.stroke(outline, with: .color(.gray), style: StrokeStyle(lineWidth: 1.3, dash: [6, 5]))
       }
     }
 
@@ -215,7 +215,7 @@ struct ProfileCanvas: View {
     // handles and anchors, trim outline first so the wall's points sit on top
     guard ed.editing else { return }
     for line in [PotLayer.Line.trim, .wall] {
-      let lp = ed.layer.anchors(line), lineInk: Color = line == .trim ? clay : ink
+      let lp = ed.shown(line), lineInk: Color = line == .trim ? .gray : ink
       for (i, p) in lp.enumerated() {
         let sel = line == ed.selLine && i == ed.selected
         for side in [PotLayer.Side.hin, .hout] {
@@ -333,7 +333,7 @@ struct ProfileCanvas: View {
       if d <= radius && (best == nil || d < best!.1) { best = (t, d) }
     }
     for line in [PotLayer.Line.wall, .trim] {
-      let pts = ed.layer.anchors(line)
+      let pts = ed.shown(line)
       for (i, p) in pts.enumerated() {
         for side in [PotLayer.Side.hin, .hout] {
           if (i == 0 && side == .hin) || (i == pts.count - 1 && side == .hout) { continue }
@@ -346,7 +346,7 @@ struct ProfileCanvas: View {
     // anchors win when they overlap a handle
     if let b = best { best = (b.0, b.1 + 6) }
     for line in [PotLayer.Line.wall, .trim] {
-      for (i, p) in ed.layer.anchors(line).enumerated() { consider(.anchor(line, i), X(p.x * kp), Y(p.y * kp), 24) }
+      for (i, p) in ed.shown(line).enumerated() { consider(.anchor(line, i), X(p.x * kp), Y(p.y * kp), 24) }
     }
     return best?.0
   }
@@ -398,14 +398,14 @@ struct ProfileCanvas: View {
         if isDouble {
           switch hit {
           case .anchor(let line, let i):
-            if i > 0 && i < ed.layer.anchors(line).count - 1 {
+            if i > 0 && i < ed.shown(line).count - 1 {
               ed.layer.setPointMode(i, ed.layer.pointMode(i, line: line) == .smooth ? .sharp : .smooth, line: line)
               onCommit()
             }
           case .handle: break
           case nil:
             let m = toModel(v.location, usedFit), tol = 16 / (usedFit.s * ed.k)
-            if let i = ed.layer.addTrimPoint(atX: abs(m.x), y: m.y, tolerance: tol) {
+            if ed.showTrim, let i = ed.layer.addTrimPoint(atX: abs(m.x), y: m.y, tolerance: tol) {
               ed.select(.trim, i)
               onCommit()
             } else if let i = ed.layer.addPoint(atX: abs(m.x), y: m.y, tolerance: tol) {

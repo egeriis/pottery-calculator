@@ -24,4 +24,16 @@ final class LatheTests: XCTestCase {
       if abs(r - 4) < 1e-4, y > 1.01, y < 9.99 { XCTAssertLessThan(radial, -0.99) }
     }
   }
+
+  func testTrimSectionLoopIsClosedAndOutsideTheWall() {
+    var l = PotLayer.default
+    XCTAssertTrue(Lathe.trimSectionLoop(Geometry.compute(l)).isEmpty)
+    l.addTrimOutline()
+    let loop = Lathe.trimSectionLoop(Geometry.compute(l))
+    XCTAssertGreaterThan(loop.count, 3)
+    XCTAssertEqual(loop.first, loop.last)
+    XCTAssertGreaterThan(Geometry.signedLoopVolume(loop), 0) // runs up the outside, like sectionLoop
+    l.removeTrimOutline()
+    XCTAssertTrue(Lathe.trimSectionLoop(Geometry.compute(l)).isEmpty)
+  }
 }

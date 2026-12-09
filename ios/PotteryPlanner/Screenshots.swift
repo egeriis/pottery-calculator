@@ -34,7 +34,7 @@ enum Screenshots {
     // the last one created is shown by the editor scenes
     let first: Design = switch scene {
     case "closed": closed
-    case "trim": bigBowl
+    case "trim", "trim-fired", "3d-trim": bigBowl
     case "layers", "3d-layers": nesting
     default: curl
     }
@@ -42,6 +42,6 @@ enum Screenshots {
   }
 
   /// The design an editor scene opens, or nil for library scenes.
-  static var opensEditor: Bool { scene == "closed" || scene == "curl" || scene == "tools" || scene == "trim" || scene == "sizes" || scene == "layers" || scene == "3d" || scene == "3d-layers" || scene == "zoom" }
+  static var opensEditor: Bool { scene == "closed" || scene == "curl" || scene == "tools" || scene == "trim" || scene == "trim-fired" || scene == "3d-trim" || scene == "sizes" || scene == "layers" || scene == "3d" || scene == "3d-layers" || scene == "zoom" }
   static var deleteDialog: Bool { scene == "delete" }
 }

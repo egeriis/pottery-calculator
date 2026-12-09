@@ -76,7 +76,9 @@ function toggleHidden(i) {
     if (next >= 0) setActive(next);
   }
 }
-const line = (which = selLine) => (which === 'trimPts' ? (hasTrimOutline(state) ? state.trimPts : []) : state.pts);
+// The trim outline is the clay as thrown, so it's only drawn and edited in the Thrown view.
+const showTrim = () => prefs.view === 'thrown' && hasTrimOutline(state);
+const line = (which = selLine) => (which === 'trimPts' ? (showTrim() ? state.trimPts : []) : state.pts);
 const maxPoints = which => which === 'trimPts' ? MAX_TRIM_POINTS : MAX_WALL_POINTS + 2;
 function select(which, i) { selLine = which; selected = i; }
 const compute = (s = state) => computeDesign(s);
@@ -204,7 +206,7 @@ function nearestOnCurve(pts, x, y) {
 function addPointAt(x, y, tol) {
   const pts = state.pts;
   // on the trim outline, if that's where you clicked
-  if (hasTrimOutline(state) && state.trimPts.length < MAX_TRIM_POINTS) {
+  if (showTrim() && state.trimPts.length < MAX_TRIM_POINTS) {
     const bt = nearestOnCurve(state.trimPts, x, y);
     if (bt.d <= tol && bt.d <= nearestOnCurve(pts, x, y).d) { splitSegment(bt.i, bt.t, 'trimPts'); return true; }
   }
@@ -236,8 +238,10 @@ function removePoint(i, which = selLine) {
 }
 
 function toggleTrimOutline() {
+  // In the Fired view, Trim first switches to Thrown, where the outline is drawn.
+  if (prefs.view !== 'thrown') { prefs.view = 'thrown'; savePrefs(); if (hasTrimOutline(state)) return; }
   // Switching off keeps the outline, so switching on again brings back the one you drew.
-  if (hasTrimOutline(state)) { state.trimOff = true; select('pts', -1); return; }
+  else if (hasTrimOutline(state)) { state.trimOff = true; select('pts', -1); return; }
   delete state.trimOff;
   if (!(state.trimPts?.length >= 2)) state.trimPts = defaultTrimOutline(state);
   attachTrim(state); select('trimPts', 1);
@@ -286,7 +290,7 @@ function render() {
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
   // angled lines for the clay that's trimmed away
   const defs = el('defs'), pat = el('pattern', { id: 'trimHatch', width: 7, height: 7, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' });
-  pat.append(el('line', { x1: 0, y1: 0, x2: 0, y2: 7, stroke: 'var(--clay)', 'stroke-width': 1.3 }));
+  pat.append(el('line', { x1: 0, y1: 0, x2: 0, y2: 7, stroke: 'var(--ghost)', 'stroke-width': 1.2 }));
   defs.append(pat); svg.append(defs);
   svg.classList.toggle('locked', !editing);
   // the selected layer is drawn in its own colour
@@ -327,18 +331,18 @@ function render() {
   if (r.ok) svg.append(el('path', { d: mirrored(r.clayChain, kp), fill: 'var(--clay-fill)', stroke: 'var(--clay)', 'stroke-width': 1.6, 'stroke-linejoin': 'round' }));
   else svg.append(el('path', { d: mirrored(r.outer, kp), fill: 'var(--clay-fill)', stroke: 'var(--warn)', 'stroke-width': 1.6 }));
 
-  // trim outline: the clay as thrown, before trimming, hatched where it's trimmed away
-  if (r.trimLoop) {
+  // trim outline (Thrown view only): the clay before trimming, as a grey dashed line like the
+  // other state's outline, hatched where it's trimmed away
+  if (r.trimLoop && showTrim()) {
     const loop = (k, sgn) => 'M' + r.trimLoop.map(p => `${X(sgn * p.x * k).toFixed(2)},${Y(p.y * k).toFixed(2)}`).join('L') + 'Z';
     const tp = sampleOuter(state.trimPts, 24);
     const tline = sgn => 'M' + tp.map(p => `${X(sgn * p.x * kp).toFixed(2)},${Y(p.y * kp).toFixed(2)}`).join('L');
     for (const sgn of [1, -1]) {
-      svg.append(el('path', { d: loop(kp, sgn), fill: 'var(--clay-fill)', opacity: .35 }));
-      svg.append(el('path', { d: loop(kp, sgn), fill: 'url(#trimHatch)', opacity: .8 }));
-      svg.append(el('path', { d: tline(sgn), fill: 'none', stroke: 'var(--clay)', 'stroke-width': 1.4, 'stroke-dasharray': '4 3' }));
+      svg.append(el('path', { d: loop(kp, sgn), fill: 'url(#trimHatch)', opacity: .75 }));
+      svg.append(el('path', { d: tline(sgn), fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 1.3, 'stroke-dasharray': '6 5' }));
     }
     const wide = tp.reduce((m, p) => (p.x > m.x ? p : m), tp[0]);
-    svg.append(label(X(wide.x * kp) + 10, Y(wide.y * kp) + 4, 'trimmed away', 'start', 'var(--clay)'));
+    svg.append(label(X(wide.x * kp) + 10, Y(wide.y * kp) + 4, 'trimmed away', 'start', 'var(--ghost)'));
   }
 
   // ghost outline: left wall down, across the base, right wall up
@@ -364,7 +368,7 @@ function render() {
   if (editing) {
     for (const which of ['trimPts', 'pts']) {
       const lp = line(which), trim = which === 'trimPts';
-      const ink = trim ? 'var(--clay)' : 'var(--ink)';
+      const ink = trim ? 'var(--ghost)' : 'var(--ink)';
       const hg = el('g');
       lp.forEach((p, i) => {
         const sel = which === selLine && i === selected;
@@ -461,15 +465,17 @@ function renderPanel(r) {
     ? `<b>${wt(clay.trimmed)} trimmed away</b>, measured from the trim outline you drew, so the percentage is switched off. <button class="link" id="trimRemove">Switch the outline off</button> to use a percentage again; it’s kept for when you switch it back on.`
     : '';
 
-  const trimSel = selLine === 'trimPts' && hasTrimOutline(state);
+  const trimSel = selLine === 'trimPts' && showTrim();
   const lp = trimSel ? state.trimPts : pts;
   const count = trimSel ? lp.length : lp.length - 2, max = trimSel ? MAX_TRIM_POINTS : MAX_WALL_POINTS;
   $('palette').hidden = !editing;
   $('ptCount').textContent = `${trimSel ? 'trim ' : ''}${count} / ${max} points`;
   $('addPt').disabled = lp.length >= maxPoints(trimSel ? 'trimPts' : 'pts');
   $('delPt').disabled = !(selected > 0 && selected < lp.length - 1);
-  $('trimTool').classList.toggle('on', hasTrimOutline(state));
-  $('trimTool').title = hasTrimOutline(state) ? 'Switch the trim outline off (it’s kept for next time)' : 'Draw a trim outline: the clay as thrown, before trimming';
+  $('trimTool').classList.toggle('on', showTrim());
+  $('trimTool').title = fired
+    ? 'Trim outline: switches to the Thrown view, where it’s drawn'
+    : hasTrimOutline(state) ? 'Switch the trim outline off (it’s kept for next time)' : 'Draw a trim outline: the clay as thrown, before trimming';
   $('editToggle').textContent = editing ? 'Done editing' : 'Edit shape';
 
   const hasSel = editing && selected >= 0 && selected < lp.length;
@@ -631,7 +637,7 @@ document.addEventListener('keydown', e => {
 document.querySelectorAll('.seg[data-key]').forEach(sg => sg.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   prefs[sg.dataset.key] = b.dataset.v;
-  if (sg.dataset.key === 'view') fit = null;
+  if (sg.dataset.key === 'view') { fit = null; if (selLine === 'trimPts' && b.dataset.v !== 'thrown') select('pts', -1); }
   render(); savePrefs();
 }));
 $('ptType').addEventListener('click', e => {

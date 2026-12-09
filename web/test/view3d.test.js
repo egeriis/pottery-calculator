@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compute, DEFAULT_DESIGN } from '../src/geometry.js';
-import { sectionLoop, latheMesh } from '../src/view3d.js';
+import { sectionLoop, latheMesh, trimSectionLoop } from '../src/view3d.js';
 
 test('section loop runs from the base centre round the clay to the floor centre', () => {
   const loop = sectionLoop(compute(DEFAULT_DESIGN));
@@ -20,4 +20,17 @@ test('lathe normals point out of the clay', () => {
     if (Math.abs(r - 5) < 1e-4 && y > 0.01 && y < 9.99) assert.ok(radial > 0.99);
     if (Math.abs(r - 4) < 1e-4 && y > 1.01 && y < 9.99) assert.ok(radial < -0.99);
   }
+});
+
+test('trim allowance loop is closed and runs up the outside', async () => {
+  const g = await import('../src/geometry.js');
+  const l = g.clone(g.DEFAULT_DESIGN);
+  assert.equal(trimSectionLoop(g.compute(l)), null);
+  l.trimPts = g.defaultTrimOutline(l); g.attachTrim(l);
+  const loop = trimSectionLoop(g.compute(l));
+  assert.ok(loop.length > 3);
+  assert.deepEqual(loop[0], loop[loop.length - 1]);
+  assert.ok(g.signedLoopVolume(loop) > 0);
+  l.trimOff = true;
+  assert.equal(trimSectionLoop(g.compute(l)), null);
 });

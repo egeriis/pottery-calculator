@@ -126,34 +126,49 @@ private struct PotScene: UIViewRepresentable {
     for i in shown {
       let l = design.layers[i]
       let k = fired ? 1 : Geometry.shrinkFactor(l)
-      let loop = Lathe.sectionLoop(Geometry.compute(l)).map { P(x: $0.x * k, y: $0.y * k) }
+      let r = Geometry.compute(l)
+      let loop = Lathe.sectionLoop(r).map { P(x: $0.x * k, y: $0.y * k) }
       guard loop.count > 2 else { continue }
       for p in loop { R = max(R, p.x); H = max(H, p.y) }
       let color = UIColor(LayerColors.color(i))
       let layerNode = SCNNode()
       // later layers sit a hair higher, so pots on the same base don't flicker
       layerNode.position.y = Float(i) * 0.002
-      layerNode.addChildNode(SCNNode(geometry: latheGeometry(loop, a0, a1, steps: cut ? 72 : 96, color: color)))
-      if cut {
-        // the cut faces show the section, lighter than the outside
-        // (the first layer's matches the section fill of the drawing)
-        let capColor = i == 0 ? UIColor(Color.clayFill) : color.mixed(with: .white, 0.5)
-        let path = UIBezierPath()
-        path.move(to: CGPoint(x: loop[0].x, y: loop[0].y))
-        for p in loop.dropFirst() { path.addLine(to: CGPoint(x: p.x, y: p.y)) }
-        path.close()
-        for a in [a0, a1] {
-          let shape = SCNShape(path: path, extrusionDepth: 0)
-          shape.materials = [material(capColor)]
-          let n = SCNNode(geometry: shape)
-          n.eulerAngles.y = Float(a)
-          layerNode.addChildNode(n)
+      // the cut faces show the section, lighter than the outside
+      // (the first layer's matches the section fill of the drawing)
+      addSolid(loop, to: layerNode, a0, a1, color: color, capColor: i == 0 ? UIColor(Color.clayFill) : color.mixed(with: .white, 0.5))
+      // thrown: the clay that will be trimmed away, around the foot, in a sandier tint
+      if !fired {
+        let trim = Lathe.trimSectionLoop(r).map { P(x: $0.x * k, y: $0.y * k) }
+        if trim.count > 2 {
+          for p in trim { R = max(R, p.x) }
+          let tint = color.mixed(with: Self.trimSand, 0.5)
+          addSolid(trim, to: layerNode, a0, a1, color: tint, capColor: tint.mixed(with: .white, 0.4))
         }
       }
       c.pot.addChildNode(layerNode)
     }
     c.pot.position = SCNVector3(0, Float(-H / 2), 0)
     c.radius = Float(hypot(R, H / 2))
+  }
+
+  /// Website's TRIM_SAND (web/src/view3d.js): the trim allowance is its layer colour mixed halfway to this.
+  static let trimSand = UIColor(red: 0xe3 / 255.0, green: 0xc4 / 255.0, blue: 0x9b / 255.0, alpha: 1)
+
+  private func addSolid(_ loop: [P], to node: SCNNode, _ a0: Double, _ a1: Double, color: UIColor, capColor: UIColor) {
+    node.addChildNode(SCNNode(geometry: latheGeometry(loop, a0, a1, steps: cut ? 72 : 96, color: color)))
+    guard cut else { return }
+    let path = UIBezierPath()
+    path.move(to: CGPoint(x: loop[0].x, y: loop[0].y))
+    for p in loop.dropFirst() { path.addLine(to: CGPoint(x: p.x, y: p.y)) }
+    path.close()
+    for a in [a0, a1] {
+      let shape = SCNShape(path: path, extrusionDepth: 0)
+      shape.materials = [material(capColor)]
+      let n = SCNNode(geometry: shape)
+      n.eulerAngles.y = Float(a)
+      node.addChildNode(n)
+    }
   }
 
   private func latheGeometry(_ loop: [P], _ a0: Double, _ a1: Double, steps: Int, color: UIColor) -> SCNGeometry {
