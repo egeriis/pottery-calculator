@@ -29,6 +29,7 @@
     <div class="toolbar">
       <div class="seg" data-key="view"><button data-v="fired">Fired</button><button data-v="thrown">Thrown</button></div>
       <div class="legend"><span><i></i><span id="lgPrimary">fired</span></span><span><i class="ghost"></i><span id="lgGhost">thrown</span></span></div>
+      <button class="btn" id="view3dBtn" title="See the pot in 3D and turn it around">3D view</button>
       <button class="btn edit-toggle" id="editToggle">Edit shape</button>
       <span class="pt-info" id="ptInfo"></span>
     </div>
@@ -179,6 +180,18 @@
       <button class="btn danger" value="ok" id="confirmOk">Delete</button>
     </div>
   </form>
+</dialog>
+<dialog id="view3dDlg" class="view3d" aria-label="3D view">
+  <div class="v3-head">
+    <h2>3D view</h2>
+    <div class="seg"><button data-v3="fired">Fired</button><button data-v3="thrown">Thrown</button></div>
+    <button class="btn" id="view3dCut" aria-pressed="false" title="Cut a quarter away to see the walls and floor">Cut away</button>
+    <button class="btn" id="view3dReset">Reset</button>
+    <span class="spacer"></span>
+    <button class="icon-btn" id="view3dClose" aria-label="Close 3D view">×</button>
+  </div>
+  <div class="v3-canvas" id="view3dCanvas"></div>
+  <div class="v3-hint">Drag to turn · scroll or pinch to zoom</div>
 </dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 

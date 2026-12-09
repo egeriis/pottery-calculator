@@ -3,6 +3,7 @@ import { sanitize, compute, designTotals } from './geometry.js';
 import { previewSvg } from './preview.js';
 import { createEditor } from './editor.js';
 import { createLibrary } from './library.js';
+import { createView3d } from './view3d.js';
 import { createSync } from './sync.js';
 import { supabase, setupAccount } from './account.js';
 import { parseTs } from './time.js';
@@ -27,6 +28,11 @@ const editor = createEditor({
     sync?.schedule();
     paintSave();
   },
+});
+
+createView3d({
+  getDesign: () => editor.design(),
+  getView: () => document.querySelector('.seg[data-key="view"] button.on')?.dataset.v || 'fired',
 });
 
 let account = null;
