@@ -134,6 +134,7 @@ final class GeometryTests: XCTestCase {
         let l = d.layers[i]
         XCTAssertEqual(l.displayName(i), e["name"] as? String, "\(label) layer \(i)")
         XCTAssertEqual(l.hidden, e["hidden"] as? Bool, "\(label) layer \(i)")
+        XCTAssertEqual(l.upsideDown, e["upsideDown"] as? Bool, "\(label) layer \(i)")
         for (k, v) in [("brimVol", totals.layers[i].r.brimVol), ("rawClayTotal", totals.layers[i].clay), ("wall", l.wall)] {
           let ev = try XCTUnwrap(Self.number(e[k]), "\(label) layer \(i): \(k)")
           XCTAssertEqual(v, ev, accuracy: max(1e-9, abs(ev) * 1e-9), "\(label) layer \(i): \(k)")
@@ -170,6 +171,23 @@ final class GeometryTests: XCTestCase {
     XCTAssertTrue(back.layers[1].hasTrimOutline)
     XCTAssertEqual(back.layers[2].shrink, 8, accuracy: 1e-12)
     XCTAssertEqual(back.layers[2].displayName(2), "Layer 3")
+
+    // upside down: saved per layer, nothing else changes
+    var turned = back
+    turned.layers[1].upsideDown = true
+    let tdata = try JSONEncoder().encode(PotData(turned))
+    let tjson = try XCTUnwrap(JSONSerialization.jsonObject(with: tdata) as? [String: Any])
+    let tl = try XCTUnwrap(tjson["layers"] as? [[String: Any]])
+    XCTAssertEqual(tl[1]["upsideDown"] as? Bool, true)
+    XCTAssertNil(tl[0]["upsideDown"])
+    XCTAssertNil(tjson["upsideDown"])
+    let tback = try JSONDecoder().decode(PotData.self, from: tdata).design(named: d.name)
+    XCTAssertEqual(tback.layers.map { $0.upsideDown }, [false, true, false])
+    XCTAssertEqual(tback.totals().layers[1].r.brimVol, back.totals().layers[1].r.brimVol, accuracy: 1e-12)
+    XCTAssertFalse(tback.layers[1].newLayer().upsideDown)
+    var one = Design.default
+    one.layers[0].upsideDown = true
+    XCTAssertTrue(one.needsLayers)
 
     let t = back.totals()
     XCTAssertLessThan(t.layers[1].r.brimVol, t.layers[0].r.brimVol)

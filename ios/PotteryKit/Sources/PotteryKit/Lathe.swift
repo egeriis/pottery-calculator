@@ -31,6 +31,12 @@ public enum Lathe {
     return out
   }
 
+  /// A loop turned upside down within height h (rim on the base line), run backwards so it
+  /// still goes up the outside and its normals still point out. Matches flipLoop() on the website.
+  public static func flipped(_ loop: [P], height h: Double) -> [P] {
+    loop.reversed().map { P(x: $0.x, y: h - $0.y) }
+  }
+
   public struct Mesh: Sendable {
     /// x, y, z per vertex; three vertices per triangle.
     public var positions: [Float] = []

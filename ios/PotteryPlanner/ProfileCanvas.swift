@@ -24,7 +24,8 @@ struct ProfileCanvas: View {
     self.onCommit = onCommit
   }
 
-  struct Fit: Equatable { var s: Double; var cx: Double; var baseY: Double }
+  /// flipH: the height an upside-down layer turns over in, held still while dragging.
+  struct Fit: Equatable { var s: Double; var cx: Double; var baseY: Double; var flipH: Double = 0 }
   enum Target: Equatable { case anchor(PotLayer.Line, Int), handle(PotLayer.Line, Int, PotLayer.Side) }
 
   var body: some View {
@@ -72,7 +73,7 @@ struct ProfileCanvas: View {
     let padX = 62.0, padT = editing ? 72.0 : 40.0, padB = 40.0
     let w = Double(size.width), h = Double(size.height)
     let s = max(1, min((w - 2 * padX) / (2 * max(R, 0.1)), (h - padT - padB) / max(Ht, 0.1)))
-    return Fit(s: s, cx: w / 2, baseY: padT + Ht * s + (h - padT - padB - Ht * s) / 2)
+    return Fit(s: s, cx: w / 2, baseY: padT + Ht * s + (h - padT - padB - Ht * s) / 2, flipH: r.H)
   }
 
   // MARK: Drawing
@@ -89,6 +90,9 @@ struct ProfileCanvas: View {
     let clayFill = ed.active == 0 ? Color.clayFill.opacity(scheme == .dark ? 0.55 : 1) : clay.opacity(scheme == .dark ? 0.34 : 0.3)
     let X = { (x: Double) in CGFloat(fit.cx + x * fit.s) }
     let Y = { (y: Double) in CGFloat(fit.baseY - y * fit.s) }
+    // heights of the selected layer: model y shown at scale k, turned over if it's upside down
+    let flip = ed.layer.upsideDown
+    let YY = { (y: Double, k: Double) in CGFloat(fit.baseY - (flip ? fit.flipH - y : y) * k * fit.s) }
     let w = Double(size.width), h = Double(size.height)
 
     // 1 cm grid in the displayed scale
@@ -105,12 +109,13 @@ struct ProfileCanvas: View {
       c += 1
     }
 
-    func mirrored(_ chain: [P], _ k: Double) -> Path {
+    func mirrored(_ chain: [P], _ k: Double, _ yf: ((Double, Double) -> CGFloat)? = nil) -> Path {
+      let yf = yf ?? YY
       var p = Path()
       guard let first = chain.first else { return p }
-      p.move(to: CGPoint(x: X(first.x * k), y: Y(first.y * k)))
-      for q in chain.dropFirst() { p.addLine(to: CGPoint(x: X(q.x * k), y: Y(q.y * k))) }
-      for q in chain.reversed() { p.addLine(to: CGPoint(x: X(-q.x * k), y: Y(q.y * k))) }
+      p.move(to: CGPoint(x: X(first.x * k), y: yf(first.y, k)))
+      for q in chain.dropFirst() { p.addLine(to: CGPoint(x: X(q.x * k), y: yf(q.y, k))) }
+      for q in chain.reversed() { p.addLine(to: CGPoint(x: X(-q.x * k), y: yf(q.y, k))) }
       p.closeSubpath()
       return p
     }
@@ -118,23 +123,25 @@ struct ProfileCanvas: View {
     // other layers: a light section in their colour, named at the rim
     for o in others {
       let color = LayerColors.color(o.i)
-      let path = mirrored(o.r.ok ? o.r.clayChain : o.r.outer, kp)
+      let oFlip = o.layer.upsideDown, oH = o.r.H
+      let oY = { (y: Double, k: Double) in CGFloat(fit.baseY - (oFlip ? oH - y : y) * k * fit.s) }
+      let path = mirrored(o.r.ok ? o.r.clayChain : o.r.outer, kp, oY)
       ctx.fill(path, with: .color(color.opacity(0.13)))
       ctx.stroke(path, with: .color(color.opacity(0.85)), style: StrokeStyle(lineWidth: 1.4, lineJoin: .round))
       let rim = o.layer.pts[o.layer.pts.count - 1]
       ctx.draw(Text(o.layer.displayName(o.i)).font(.caption2.weight(.medium)).foregroundStyle(color),
-               at: CGPoint(x: X(max(rim.x, 0.3) * kp) + 5, y: Y(rim.y * kp) - 8), anchor: .leading)
+               at: CGPoint(x: X(max(rim.x, 0.3) * kp) + 5, y: oY(rim.y, kp) - 8), anchor: .leading)
     }
 
-    // water to the fill line
-    if r.ok && r.cavFill.count > 1 && r.fillLevel > ed.layer.floor {
+    // water to the fill line (not drawn upside down, where it would hang from the floor)
+    if r.ok && !flip && r.cavFill.count > 1 && r.fillLevel > ed.layer.floor {
       ctx.fill(mirrored(r.cavFill, kp), with: .color(Color.water.opacity(0.22)))
       let top = (x: r.fillLineR, y: r.fillLevel)
       var line = Path()
-      line.move(to: CGPoint(x: X(-top.x * kp), y: Y(top.y * kp))); line.addLine(to: CGPoint(x: X(top.x * kp), y: Y(top.y * kp)))
+      line.move(to: CGPoint(x: X(-top.x * kp), y: YY(top.y, kp))); line.addLine(to: CGPoint(x: X(top.x * kp), y: YY(top.y, kp)))
       ctx.stroke(line, with: .color(.water), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
       ctx.draw(Text("fill line").font(.caption2).foregroundStyle(Color.water),
-               at: CGPoint(x: X(-top.x * kp) + 6, y: Y(top.y * kp) + 10), anchor: .leading)
+               at: CGPoint(x: X(-top.x * kp) + 6, y: YY(top.y, kp) + 10), anchor: .leading)
     }
 
     // clay section
@@ -154,8 +161,8 @@ struct ProfileCanvas: View {
       let tp = Geometry.sampleOuter(ed.layer.trimPts, per: 24)
       for sgn in [1.0, -1.0] {
         var region = Path()
-        region.move(to: CGPoint(x: X(sgn * r.trimLoop[0].x * kp), y: Y(r.trimLoop[0].y * kp)))
-        for q in r.trimLoop.dropFirst() { region.addLine(to: CGPoint(x: X(sgn * q.x * kp), y: Y(q.y * kp))) }
+        region.move(to: CGPoint(x: X(sgn * r.trimLoop[0].x * kp), y: YY(r.trimLoop[0].y, kp)))
+        for q in r.trimLoop.dropFirst() { region.addLine(to: CGPoint(x: X(sgn * q.x * kp), y: YY(q.y, kp))) }
         region.closeSubpath()
         let box = region.boundingRect
         ctx.drawLayer { layer in
@@ -169,8 +176,8 @@ struct ProfileCanvas: View {
           layer.stroke(hatch, with: .color(.gray.opacity(0.75)), lineWidth: 1)
         }
         var outline = Path()
-        outline.move(to: CGPoint(x: X(sgn * tp[0].x * kp), y: Y(tp[0].y * kp)))
-        for q in tp.dropFirst() { outline.addLine(to: CGPoint(x: X(sgn * q.x * kp), y: Y(q.y * kp))) }
+        outline.move(to: CGPoint(x: X(sgn * tp[0].x * kp), y: YY(tp[0].y, kp)))
+        for q in tp.dropFirst() { outline.addLine(to: CGPoint(x: X(sgn * q.x * kp), y: YY(q.y, kp))) }
         ctx.stroke(outline, with: .color(.gray), style: StrokeStyle(lineWidth: 1.3, dash: [6, 5]))
       }
     }
@@ -179,37 +186,46 @@ struct ProfileCanvas: View {
     var ghost = Path()
     let rev = Array(r.outer.reversed())
     if let f = rev.first {
-      ghost.move(to: CGPoint(x: X(-f.x * kg), y: Y(f.y * kg)))
-      for q in rev.dropFirst() { ghost.addLine(to: CGPoint(x: X(-q.x * kg), y: Y(q.y * kg))) }
-      for q in r.outer { ghost.addLine(to: CGPoint(x: X(q.x * kg), y: Y(q.y * kg))) }
+      ghost.move(to: CGPoint(x: X(-f.x * kg), y: YY(f.y, kg)))
+      for q in rev.dropFirst() { ghost.addLine(to: CGPoint(x: X(-q.x * kg), y: YY(q.y, kg))) }
+      for q in r.outer { ghost.addLine(to: CGPoint(x: X(q.x * kg), y: YY(q.y, kg))) }
     }
     ctx.stroke(ghost, with: .color(.gray), style: StrokeStyle(lineWidth: 1.3, dash: [6, 5]))
 
     // centre axis
     var axis = Path()
-    axis.move(to: CGPoint(x: fit.cx, y: Double(Y(r.H * kT)) - 20)); axis.addLine(to: CGPoint(x: fit.cx, y: fit.baseY + 10))
+    axis.move(to: CGPoint(x: fit.cx, y: Double(Y(max(r.H, fit.flipH) * kT)) - 20)); axis.addLine(to: CGPoint(x: fit.cx, y: fit.baseY + 10))
     ctx.stroke(axis, with: .color(.gray.opacity(0.6)), style: StrokeStyle(lineWidth: 1, dash: [10, 4, 2, 4]))
 
     // dimensions in the displayed state: outside, then inside in blue
     let pts = ed.layer.pts
     let rim = pts[pts.count - 1], base = pts[0]
-    let topY = min(Double(Y(r.H * max(kp, kg))), pts.map { Double(Y(($0.y + max(0, $0.hin.dy)) * kp)) }.min() ?? 0)
-    // the rim may sit below the shoulder, or close at the axis (then there is nothing to measure)
-    if rim.x > 0.02 {
-      let rimOnTop = rim.y >= r.H - 1e-6
-      let y = rimOnTop ? CGFloat(min(topY, Double(Y(r.H * kp)))) - 14 : Y(rim.y * kp) - 10
-      hDim(&ctx, X(-rim.x * kp), X(rim.x * kp), y,
-           "Ø \(Format.fx(rim.x * 2 * kp))", r.ok && !r.closed ? "in \(Format.fx(r.inRimR * 2 * kp))" : nil, below: false)
+    let rimIn = r.ok && !r.closed ? "in \(Format.fx(r.inRimR * 2 * kp))" : nil
+    let floorIn = r.ok ? "floor in \(Format.fx(r.inFloorR * 2 * kp))" : nil
+    let rimOnTop = rim.y >= r.H - 1e-6
+    if !flip {
+      let topY = min(Double(Y(r.H * max(kp, kg))), pts.map { Double(Y(($0.y + max(0, $0.hin.dy)) * kp)) }.min() ?? 0)
+      // the rim may sit below the shoulder, or close at the axis (then there is nothing to measure)
+      if rim.x > 0.02 {
+        let y = rimOnTop ? CGFloat(min(topY, Double(YY(r.H, kp)))) - 14 : YY(rim.y, kp) - 10
+        hDim(&ctx, X(-rim.x * kp), X(rim.x * kp), y, "Ø \(Format.fx(rim.x * 2 * kp))", rimIn, below: false)
+      }
+      hDim(&ctx, X(-base.x * kp), X(base.x * kp), CGFloat(fit.baseY) + 16, "Ø \(Format.fx(base.x * 2 * kp))", floorIn, below: true)
+    } else {
+      // upside down: the rim is at the bottom and the base on top
+      if rim.x > 0.02 {
+        let y = rimOnTop ? max(CGFloat(fit.baseY), YY(rim.y, kp)) + 16 : YY(rim.y, kp) + 16
+        hDim(&ctx, X(-rim.x * kp), X(rim.x * kp), y, "Ø \(Format.fx(rim.x * 2 * kp))", rimIn, below: true)
+      }
+      hDim(&ctx, X(-base.x * kp), X(base.x * kp), min(YY(0, kp), YY(0, kg)) - 14, "Ø \(Format.fx(base.x * 2 * kp))", floorIn, below: false)
     }
-    hDim(&ctx, X(-base.x * kp), X(base.x * kp), CGFloat(fit.baseY) + 16,
-         "Ø \(Format.fx(base.x * 2 * kp))", r.ok ? "floor in \(Format.fx(r.inFloorR * 2 * kp))" : nil, below: true)
     if r.maxR - max(rim.x, base.x) > 0.02 {
-      hDim(&ctx, X(-r.maxR * kp), X(r.maxR * kp), Y(r.maxY * kp),
+      hDim(&ctx, X(-r.maxR * kp), X(r.maxR * kp), YY(r.maxY, kp),
            "Ø \(Format.fx(r.maxR * 2 * kp))", r.ok ? "in \(Format.fx(r.inMaxR * 2 * kp))" : nil, below: false)
     }
-    vDim(&ctx, X(r.maxR * kT) + 18, CGFloat(fit.baseY), Y(r.H * kp), Format.fx(r.H * kp), color: ink, leading: true)
+    vDim(&ctx, X(r.maxR * kT) + 18, YY(0, kp), YY(r.H, kp), Format.fx(r.H * kp), color: ink, leading: true)
     if r.ok {
-      vDim(&ctx, X(-r.maxR * kT) - 18, Y(ed.layer.floor * kp), Y(r.brim * kp), "depth\n\(Format.fx(r.depth * kp))", color: .water, leading: false)
+      vDim(&ctx, X(-r.maxR * kT) - 18, YY(ed.layer.floor, kp), YY(r.brim, kp), "depth\n\(Format.fx(r.depth * kp))", color: .water, leading: false)
     }
 
     // handles and anchors, trim outline first so the wall's points sit on top
@@ -222,7 +238,7 @@ struct ProfileCanvas: View {
           if (i == 0 && side == .hin) || (i == lp.count - 1 && side == .hout) { continue }
           let hd = side == .hin ? p.hin : p.hout
           if hd.length < 1e-6 { continue }
-          let a = CGPoint(x: X(p.x * kp), y: Y(p.y * kp)), hp = CGPoint(x: X((p.x + hd.dx) * kp), y: Y((p.y + hd.dy) * kp))
+          let a = CGPoint(x: X(p.x * kp), y: YY(p.y, kp)), hp = CGPoint(x: X((p.x + hd.dx) * kp), y: YY((p.y + hd.dy), kp))
           var l = Path(); l.move(to: a); l.addLine(to: hp)
           ctx.stroke(l, with: .color(clay.opacity(sel ? 1 : 0.4)), lineWidth: 1)
           let dot = Path(ellipseIn: CGRect(x: hp.x - 5, y: hp.y - 5, width: 10, height: 10))
@@ -232,7 +248,7 @@ struct ProfileCanvas: View {
       }
       for (i, p) in lp.enumerated() {
         let end = i == 0 || i == lp.count - 1, sel = line == ed.selLine && i == ed.selected
-        let a = CGPoint(x: X(p.x * kp), y: Y(p.y * kp)), rr: CGFloat = (sel ? 9 : 7.5) * (line == .trim ? 0.85 : 1)
+        let a = CGPoint(x: X(p.x * kp), y: YY(p.y, kp)), rr: CGFloat = (sel ? 9 : 7.5) * (line == .trim ? 0.85 : 1)
         let shape: Path
         if ed.layer.pointMode(i, line: line) == .smooth {
           shape = Path(ellipseIn: CGRect(x: a.x - rr, y: a.y - rr, width: rr * 2, height: rr * 2))
@@ -273,7 +289,7 @@ struct ProfileCanvas: View {
 
   /// The fitted view with the pinch zoom and pan applied.
   private func zoomed(_ f: Fit) -> Fit {
-    Fit(s: f.s * zoom, cx: f.cx + Double(offset.width), baseY: f.baseY + Double(offset.height))
+    Fit(s: f.s * zoom, cx: f.cx + Double(offset.width), baseY: f.baseY + Double(offset.height), flipH: f.flipH)
   }
 
   /// Pinch to zoom, keeping the spot between your fingers in place. Back to 1× resets the view.
@@ -300,10 +316,11 @@ struct ProfileCanvas: View {
   @discardableResult
   private func pickLayer(at pt: CGPoint, _ fit: Fit) -> Bool {
     let kp = ed.k
-    func silhouette(_ r: Results) -> Path {
+    func silhouette(_ r: Results, upsideDown: Bool, flipH: Double) -> Path {
       var p = Path()
       guard let first = r.outer.first else { return p }
-      let X = { (x: Double) in CGFloat(fit.cx + x * kp * fit.s) }, Y = { (y: Double) in CGFloat(fit.baseY - y * kp * fit.s) }
+      let X = { (x: Double) in CGFloat(fit.cx + x * kp * fit.s) }
+      let Y = { (y: Double) in CGFloat(fit.baseY - (upsideDown ? flipH - y : y) * kp * fit.s) }
       p.move(to: CGPoint(x: X(first.x), y: Y(first.y)))
       for q in r.outer.dropFirst() { p.addLine(to: CGPoint(x: X(q.x), y: Y(q.y))) }
       for q in r.outer.reversed() { p.addLine(to: CGPoint(x: X(-q.x), y: Y(q.y))) }
@@ -311,22 +328,25 @@ struct ProfileCanvas: View {
       return p
     }
     let size = { (r: Results) in r.maxR * r.H }
-    let hits = ed.others.filter { silhouette($0.r).contains(pt) }.min { size($0.r) < size($1.r) }
+    let hits = ed.others.filter { silhouette($0.r, upsideDown: $0.layer.upsideDown, flipH: $0.r.H).contains(pt) }.min { size($0.r) < size($1.r) }
     guard let hit = hits else { return false }
     let own = ed.results
-    if silhouette(own).contains(pt) && size(own) <= size(hit.r) { return false }
+    if silhouette(own, upsideDown: ed.layer.upsideDown, flipH: fit.flipH).contains(pt) && size(own) <= size(hit.r) { return false }
     ed.setActive(hit.i)
     return true
   }
 
   private func toModel(_ pt: CGPoint, _ fit: Fit) -> (x: Double, y: Double) {
     let snap = { (v: Double) in (v * 20).rounded() / 20 } // 0.5 mm in the displayed scale
-    return (snap((Double(pt.x) - fit.cx) / fit.s) / ed.k, snap((fit.baseY - Double(pt.y)) / fit.s) / ed.k)
+    let y = snap((fit.baseY - Double(pt.y)) / fit.s) / ed.k
+    return (snap((Double(pt.x) - fit.cx) / fit.s) / ed.k, ed.layer.upsideDown ? fit.flipH - y : y)
   }
 
   private func hitTest(_ pt: CGPoint, _ fit: Fit) -> Target? {
     let kp = ed.k
-    let X = { (x: Double) in fit.cx + x * fit.s }, Y = { (y: Double) in fit.baseY - y * fit.s }
+    let flip = ed.layer.upsideDown
+    // takes model heights already scaled by kp, like the drawing
+    let X = { (x: Double) in fit.cx + x * fit.s }, Y = { (y: Double) in fit.baseY - (flip ? fit.flipH * kp - y : y) * fit.s }
     var best: (Target, Double)?
     func consider(_ t: Target, _ x: Double, _ y: Double, _ radius: Double) {
       let d = hypot(Double(pt.x) - x, Double(pt.y) - y)

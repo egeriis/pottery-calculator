@@ -40,6 +40,10 @@ clay weight and sizes. A version 3 file lists them in `layers`:
 
 - A layer's `name` is optional; without one it shows as "Layer 1", "Layer 2" and so on.
   `hidden: true` means it isn't drawn unless it's the selected layer.
+- `upsideDown: true` means the layer was thrown upside down: it's drawn turned over within its
+  own height, rim on the base line, in the drawing, the library thumbnail and the 3D view. Its
+  profile, sizes, capacity and clay are unchanged (the profile is still stored base first).
+  A single layer that is upside down is saved as version 3 so the flag is kept.
 - The first layer is always repeated at the top level, exactly as in version 2, so an older
   app version still opens the design (it sees and edits only the first layer).
 - A design with one unnamed, visible layer is saved as version 2 with no `layers` list, so

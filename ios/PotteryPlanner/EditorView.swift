@@ -93,6 +93,33 @@ final class EditorModel {
       setActive(next)
     }
   }
+
+  /// Upside down: the layer is drawn turned over within its own height, rim on the base line,
+  /// for forms thrown that way. Its sizes, capacity and clay stay the same.
+  func toggleUpsideDown(_ i: Int) {
+    guard design.layers.indices.contains(i) else { return }
+    design.layers[i].upsideDown.toggle()
+  }
+}
+
+/// A pot standing on a line: open at the top, or turned over onto its rim. Matches the
+/// website's layer orientation icon.
+struct OrientationIcon: Shape {
+  var upsideDown: Bool
+  func path(in rect: CGRect) -> Path {
+    let s = min(rect.width, rect.height) / 24
+    let P = { (x: Double, y: Double) in CGPoint(x: rect.minX + x * s, y: rect.minY + y * s) }
+    var p = Path()
+    if upsideDown {
+      p.move(to: P(6, 17)); p.addCurve(to: P(12, 6), control1: P(6, 10), control2: P(7.5, 6))
+      p.addCurve(to: P(18, 17), control1: P(16.5, 6), control2: P(18, 10))
+    } else {
+      p.move(to: P(6, 5)); p.addCurve(to: P(12, 16), control1: P(6, 12), control2: P(7.5, 16))
+      p.addCurve(to: P(18, 5), control1: P(16.5, 16), control2: P(18, 12))
+    }
+    p.move(to: P(3.5, 20)); p.addLine(to: P(20.5, 20))
+    return p
+  }
 }
 
 /// Each layer's colour, by position, as on the website (web/src/colors.js). The first is the clay colour.
@@ -162,6 +189,7 @@ struct EditorView: View {
       if Screenshots.scene != nil {
         m.editing = true
         if Screenshots.scene == "layers" { m.active = d.layers.count - 1 }
+        if Screenshots.scene == "upside-down" { m.active = 1 }
         // the trim outline shows in the Thrown view only
         if Screenshots.scene == "trim" || Screenshots.scene == "3d-trim" { m.fired = false }
         if Screenshots.scene == "trim-fired" { m.fired = true }
@@ -381,14 +409,33 @@ private struct EditorContent: View {
         HStack(spacing: 8) {
           ForEach(Array(ed.design.layers.enumerated()), id: \.offset) { i, l in
             let chip = layerChip(i, l, clay: totals.layers[i].clay)
-            Group {
-              if i == ed.active {
-                Menu { layerActions(i, l) } label: { chip }
-              } else {
-                Button { ed.setActive(i) } label: { chip }
+            let on = i == ed.active, color = LayerColors.color(i)
+            HStack(spacing: 0) {
+              Group {
+                if on {
+                  Menu { layerActions(i, l) } label: { chip }
+                } else {
+                  Button { ed.setActive(i) } label: { chip }
+                }
               }
+              .buttonStyle(.plain)
+              // the layer's orientation: tap to turn it upside down (as thrown) or right side up
+              Button { ed.toggleUpsideDown(i); commit() } label: {
+                OrientationIcon(upsideDown: l.upsideDown)
+                  .stroke(l.upsideDown ? color : Color.secondary, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                  .frame(width: 18, height: 18)
+                  .padding(.leading, 6).padding(.trailing, 12).padding(.vertical, 7)
+                  .contentShape(Rectangle())
+              }
+              .buttonStyle(.plain)
+              .accessibilityLabel("\(l.displayName(i)) upside down")
+              .accessibilityValue(l.upsideDown ? "On" : "Off")
+              .accessibilityAddTraits(.isToggle)
             }
-            .buttonStyle(.plain)
+            .background(Capsule().fill(on ? color.opacity(0.16) : Color(.secondarySystemBackground)))
+            .overlay(Capsule().stroke(on ? color : .clear, lineWidth: 1.5))
+            .opacity(l.hidden && !on ? 0.55 : 1)
+            .contentShape(Capsule())
             .contextMenu { layerActions(i, l) }
             .id(i)
           }
@@ -424,11 +471,8 @@ private struct EditorContent: View {
       Text(Format.weight(clay, wUnit)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
       if on { Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary) }
     }
-    .padding(.horizontal, 12).padding(.vertical, 7)
-    .background(Capsule().fill(on ? color.opacity(0.16) : Color(.secondarySystemBackground)))
-    .overlay(Capsule().stroke(on ? color : .clear, lineWidth: 1.5))
-    .opacity(l.hidden && !on ? 0.55 : 1)
-    .contentShape(Capsule())
+    .padding(.leading, 12).padding(.vertical, 7)
+    .contentShape(Rectangle())
     .accessibilityLabel("\(l.displayName(i))\(l.hidden ? ", hidden" : "")\(on ? ", selected" : "")")
   }
 
@@ -436,6 +480,9 @@ private struct EditorContent: View {
     Button { layerName = l.name; renamingLayer = i } label: { Label("Rename", systemImage: "pencil") }
     Button { ed.toggleHidden(i); commit() } label: {
       Label(l.hidden ? "Show" : "Hide", systemImage: l.hidden ? "eye" : "eye.slash")
+    }
+    Button { ed.toggleUpsideDown(i); commit() } label: {
+      Label(l.upsideDown ? "Turn right side up" : "Turn upside down", systemImage: "arrow.up.arrow.down")
     }
     if ed.design.layers.count > 1 {
       Button(role: .destructive) { deletingLayer = i } label: { Label("Delete layer", systemImage: "trash") }

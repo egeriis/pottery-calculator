@@ -127,7 +127,9 @@ private struct PotScene: UIViewRepresentable {
       let l = design.layers[i]
       let k = fired ? 1 : Geometry.shrinkFactor(l)
       let r = Geometry.compute(l)
-      let loop = Lathe.sectionLoop(r).map { P(x: $0.x * k, y: $0.y * k) }
+      // an upside-down layer turns over within its own height, rim on the base line
+      let turn = { (lp: [P]) in (l.upsideDown ? Lathe.flipped(lp, height: r.H) : lp).map { P(x: $0.x * k, y: $0.y * k) } }
+      let loop = turn(Lathe.sectionLoop(r))
       guard loop.count > 2 else { continue }
       for p in loop { R = max(R, p.x); H = max(H, p.y) }
       let color = UIColor(LayerColors.color(i))
@@ -139,7 +141,7 @@ private struct PotScene: UIViewRepresentable {
       addSolid(loop, to: layerNode, a0, a1, color: color, capColor: i == 0 ? UIColor(Color.clayFill) : color.mixed(with: .white, 0.5))
       // thrown: the clay that will be trimmed away, around the foot, in a sandier tint
       if !fired {
-        let trim = Lathe.trimSectionLoop(r).map { P(x: $0.x * k, y: $0.y * k) }
+        let trim = turn(Lathe.trimSectionLoop(r))
         if trim.count > 2 {
           for p in trim { R = max(R, p.x) }
           let tint = color.mixed(with: Self.trimSand, 0.5)

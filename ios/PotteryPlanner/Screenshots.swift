@@ -31,17 +31,24 @@ enum Screenshots {
     var large = layer([(3, 0), (7, 2.5), (9.5, 6), (10, 7.5)])
     large.name = "Large"; large.trim = 60
     let nesting = Design(name: "Nesting bowls", layers: [large, medium, small])
+    // a jar with a lid thrown upside down
+    var body = layer([(4, 0), (5.6, 5), (5.2, 11), (4.2, 13)])
+    body.name = "Body"
+    var lid = layer([(1.6, 0), (3.6, 1.6), (4.6, 3.6), (4.8, 4.6)])
+    lid.name = "Lid"; lid.wall = 0.5; lid.floor = 0.6; lid.upsideDown = true
+    let jar = Design(name: "Jar with lid", layers: [body, lid])
     // the last one created is shown by the editor scenes
     let first: Design = switch scene {
     case "closed": closed
     case "trim", "trim-fired", "3d-trim": bigBowl
     case "layers", "3d-layers": nesting
+    case "upside-down", "3d-upside-down": jar
     default: curl
     }
     for d in [bowl, first == closed ? curl : closed, first] { _ = library.create(d) }
   }
 
   /// The design an editor scene opens, or nil for library scenes.
-  static var opensEditor: Bool { scene == "closed" || scene == "curl" || scene == "tools" || scene == "trim" || scene == "trim-fired" || scene == "3d-trim" || scene == "sizes" || scene == "layers" || scene == "3d" || scene == "3d-layers" || scene == "zoom" }
+  static var opensEditor: Bool { scene == "closed" || scene == "curl" || scene == "tools" || scene == "trim" || scene == "trim-fired" || scene == "3d-trim" || scene == "sizes" || scene == "layers" || scene == "3d" || scene == "3d-layers" || scene == "zoom" || scene == "upside-down" || scene == "3d-upside-down" }
   static var deleteDialog: Bool { scene == "delete" }
 }

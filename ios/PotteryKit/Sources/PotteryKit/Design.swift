@@ -32,6 +32,9 @@ public struct Anchor: Codable, Equatable, Hashable, Sendable {
 public struct PotLayer: Equatable, Hashable, Sendable {
   public var name: String
   public var hidden: Bool
+  /// Thrown upside down: drawn turned over within its own height, rim on the base line, in the
+  /// drawing and the 3D view. The pot's own sizes, capacity and clay don't change.
+  public var upsideDown: Bool = false
   public var shrink: Double
   public var wall: Double
   public var floor: Double
@@ -81,7 +84,7 @@ public struct PotLayer: Equatable, Hashable, Sendable {
       l.pts[i].hin.dx *= f; l.pts[i].hin.dy *= f; l.pts[i].hout.dx *= f; l.pts[i].hout.dy *= f
     }
     l.pts[0].x = max(0.3, l.pts[0].x)
-    l.name = ""; l.hidden = false; l.trimPts = []; l.trimOff = false
+    l.name = ""; l.hidden = false; l.upsideDown = false; l.trimPts = []; l.trimOff = false
     return l
   }
 }
@@ -103,7 +106,7 @@ public struct Design: Equatable, Hashable, Sendable {
 
   /// True when the file needs the layers list: more than one layer, or a single layer that has
   /// been named or hidden. Otherwise it's saved exactly as before layers.
-  public var needsLayers: Bool { layers.count > 1 || !layers[0].name.isEmpty || layers[0].hidden }
+  public var needsLayers: Bool { layers.count > 1 || !layers[0].name.isEmpty || layers[0].hidden || layers[0].upsideDown }
 }
 
 // MARK: - Reading designs leniently (same rules as sanitize() in web/src/geometry.js)
@@ -152,12 +155,14 @@ extension PotLayer {
     var trimPts: [Anchor] = []
     if let rawTrim = o["trimPts"] as? [Any], rawTrim.count >= 2 { trimPts = anchors(rawTrim, max: maxTrimPoints) ?? [] }
     let d = PotLayer.default
-    return PotLayer(
+    var l = PotLayer(
       name: o["name"] as? String ?? "", hidden: flag(o["hidden"]),
       shrink: num(o["shrink"]) ?? d.shrink, wall: num(o["wall"]) ?? d.wall, floor: num(o["floor"]) ?? d.floor,
       fill: num(o["fill"]) ?? d.fill, density: num(o["density"]) ?? d.density, trim: num(o["trim"]) ?? d.trim,
       pts: pts, trimPts: trimPts, trimOff: !trimPts.isEmpty && flag(o["trimOff"])
     )
+    l.upsideDown = flag(o["upsideDown"])
+    return l
   }
 }
 
@@ -171,7 +176,7 @@ extension Design {
     if let raw = o["layers"] as? [Any] { layers = raw.prefix(maxLayers).compactMap { PotLayer.sanitize($0) } }
     if layers.isEmpty {
       guard var only = PotLayer.sanitize(o) else { return nil }
-      only.name = ""; only.hidden = false
+      only.name = ""; only.hidden = false; only.upsideDown = false
       layers = [only]
     }
     let name = (o["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? defaultName
@@ -191,6 +196,8 @@ public struct LayerData: Codable, Equatable, Hashable, Sendable {
   public var name: String?
   /// true when hidden; left out otherwise.
   public var hidden: Bool?
+  /// true when the layer is upside down; left out otherwise.
+  public var upsideDown: Bool?
   public var shrink, wall, floor, fill, density, trim: Double
   public var pts: [Anchor]
   public var trimPts: [Anchor]?
@@ -199,6 +206,7 @@ public struct LayerData: Codable, Equatable, Hashable, Sendable {
   public init(_ l: PotLayer) {
     name = l.name.isEmpty ? nil : l.name
     hidden = l.hidden ? true : nil
+    upsideDown = l.upsideDown ? true : nil
     shrink = l.shrink; wall = l.wall; floor = l.floor; fill = l.fill
     density = l.density; trim = l.trim; pts = l.pts
     trimPts = l.hasDrawnTrimOutline ? l.trimPts : nil
@@ -206,8 +214,10 @@ public struct LayerData: Codable, Equatable, Hashable, Sendable {
   }
 
   public var layer: PotLayer {
-    PotLayer(name: name ?? "", hidden: hidden ?? false, shrink: shrink, wall: wall, floor: floor, fill: fill,
-             density: density, trim: trim, pts: pts, trimPts: trimPts ?? [], trimOff: trimOff ?? false)
+    var l = PotLayer(name: name ?? "", hidden: hidden ?? false, shrink: shrink, wall: wall, floor: floor, fill: fill,
+                     density: density, trim: trim, pts: pts, trimPts: trimPts ?? [], trimOff: trimOff ?? false)
+    l.upsideDown = upsideDown ?? false
+    return l
   }
 }
 
