@@ -56,6 +56,9 @@ export function sanitizeLayer(o) {
   // upsideDown: thrown upside down, so drawn with the rim on the base line. Only the drawing
   // and the 3D view turn over; the pot's own sizes, capacity and clay don't change.
   if (o.upsideDown === true) out.upsideDown = true;
+  // lift: fired cm the layer stands above the base line (a lid on its pot, say); left out at 0
+  const lift = +o.lift;
+  if (isFinite(lift) && lift > 0) out.lift = lift;
   return out;
 }
 
@@ -69,7 +72,7 @@ export function sanitize(o) {
   if (!layers.length) {
     const only = sanitizeLayer(o);
     if (!only) return null;
-    only.name = ''; delete only.hidden; delete only.upsideDown;
+    only.name = ''; delete only.hidden; delete only.upsideDown; delete only.lift;
     layers = [only];
   }
   return { name: typeof o.name === 'string' && o.name ? o.name : DEFAULT_DESIGN.name, layers };
@@ -92,7 +95,7 @@ function layerFields(l) {
 // True when a design needs the layers list in its file: more than one layer, or a single
 // layer that has been named, hidden or turned upside down. Otherwise it's saved exactly as
 // before layers.
-export const needsLayers = d => d.layers.length > 1 || !!d.layers[0].name || !!d.layers[0].hidden || !!d.layers[0].upsideDown;
+export const needsLayers = d => d.layers.length > 1 || !!d.layers[0].name || !!d.layers[0].hidden || !!d.layers[0].upsideDown || !!d.layers[0].lift;
 
 // The shared design format: what .pot.json files hold, and what the database stores
 // in designs.data (without the name, which has its own column there). The first layer is
@@ -108,6 +111,7 @@ export function toPotFile(design) {
       if (l.name) o.name = l.name;
       if (l.hidden) o.hidden = true;
       if (l.upsideDown) o.upsideDown = true;
+      if (l.lift > 0) o.lift = l.lift;
       return { ...o, ...layerFields(l) };
     });
   }
@@ -121,7 +125,7 @@ export function newLayer(from) {
   for (const p of l.pts) { p.x *= f; p.y *= f; p.hin.dx *= f; p.hin.dy *= f; p.hout.dx *= f; p.hout.dy *= f; }
   l.pts[0].x = Math.max(0.3, l.pts[0].x);
   l.name = '';
-  delete l.trimPts; delete l.trimOff; delete l.hidden; delete l.upsideDown;
+  delete l.trimPts; delete l.trimOff; delete l.hidden; delete l.upsideDown; delete l.lift;
   return l;
 }
 

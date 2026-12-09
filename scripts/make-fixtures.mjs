@@ -73,7 +73,7 @@ export const files = [
     app: 'pottery-planner', version: 3, units: 'fired cm', ...base, name: 'Lidded jar',
     layers: [
       layer('Body', { ...base, name: undefined }),
-      layer('Lid', { ...base, name: undefined, upsideDown: true, pts: pts([[1.5, 0], [3.8, 1.2], [4.4, 2]]) }),
+      layer('Lid', { ...base, name: undefined, upsideDown: true, lift: 13, pts: pts([[1.5, 0], [3.8, 1.2], [4.4, 2]]) }),
     ],
   } },
   { label: 'version 3 file with a broken layer', file: {
@@ -88,7 +88,7 @@ export function fileResults(file) {
     name: d.name,
     layers: d.layers.map((l, i) => {
       const r = results(l);
-      return { name: layerName(l, i), hidden: !!l.hidden, upsideDown: !!l.upsideDown, brimVol: r.brimVol, rawClayTotal: r.rawClayTotal, wall: l.wall };
+      return { name: layerName(l, i), hidden: !!l.hidden, upsideDown: !!l.upsideDown, lift: l.lift || 0, brimVol: r.brimVol, rawClayTotal: r.rawClayTotal, wall: l.wall };
     }),
   };
 }

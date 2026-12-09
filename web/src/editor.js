@@ -76,6 +76,10 @@ function toggleHidden(i) {
     if (next >= 0) setActive(next);
   }
 }
+function setLift(v) {
+  const l = Math.round(Math.max(0, v) * 200) / 200;
+  if (l > 0) state.lift = l; else delete state.lift;
+}
 // Upside down: the layer is drawn turned over within its own height, rim on the base line.
 function toggleUpsideDown(i) {
   const l = doc.layers[i];
@@ -282,7 +286,8 @@ function render() {
   if (!dragging || !fit) {
     let R = r.maxR, Ht = r.H;
     for (const p of [...pts, ...line('trimPts')]) for (const hd of [p.hin, p.hout]) { R = Math.max(R, p.x, p.x + hd.dx); Ht = Math.max(Ht, p.y + hd.dy); }
-    for (const o of others) { R = Math.max(R, o.r.maxR); Ht = Math.max(Ht, o.r.H); }
+    Ht += state.lift || 0;
+    for (const o of others) { R = Math.max(R, o.r.maxR); Ht = Math.max(Ht, (o.l.lift || 0) + o.r.H); }
     R *= kT; Ht *= kT;
     const padX = 84, padT = 44, padB = 44;
     const s = Math.min((w - 2 * padX) / (2 * R), (h - padT - padB) / Ht);
@@ -292,8 +297,10 @@ function render() {
   const { s, cx, baseY } = fit;
   const X = x => cx + x * s, Y = y => baseY - y * s;
   // Heights of the selected layer: model y (fired cm) shown at scale k, turned over if upside down.
-  const flip = !!state.upsideDown, fH = fit.flipH;
-  const YY = (y, k = kp) => baseY - (flip ? fH - y : y) * k * s;
+  // lift: how far the layer stands above the base line (fired cm), so a lid can sit on its pot
+  const flip = !!state.upsideDown, fH = fit.flipH, lift = state.lift || 0;
+  // (the lift is in the shown state, so the other state's outline stays on the layer's own base)
+  const YY = (y, k = kp) => baseY - (lift * kp + (flip ? fH - y : y) * k) * s;
 
   svg.textContent = '';
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
@@ -321,7 +328,7 @@ function render() {
   // other layers: a light section in their colour, named at the rim; click one to select it
   for (const o of others) {
     const col = layerColor(o.i), chain = o.r.ok ? o.r.clayChain : o.r.outer;
-    const oY = (y, k) => baseY - (o.l.upsideDown ? o.r.H - y : y) * k * s;
+    const oY = (y, k) => baseY - ((o.l.lift || 0) + (o.l.upsideDown ? o.r.H - y : y)) * k * s;
     const g2 = el('g', { 'data-layer': o.i, style: 'cursor:pointer' });
     g2.append(el('path', { d: mirrored(chain, kp, oY), fill: col, 'fill-opacity': .13, stroke: col, 'stroke-width': 1.5, 'stroke-linejoin': 'round', opacity: .85 }));
     const rim = o.l.pts[o.l.pts.length - 1];
@@ -361,19 +368,19 @@ function render() {
   svg.append(el('path', { d: gd, fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 1.3, 'stroke-dasharray': '6 5' }));
 
   // centre axis
-  svg.append(el('line', { x1: cx, x2: cx, y1: Y(Math.max(r.H, fH) * kT) - 24, y2: baseY + 12, stroke: 'var(--muted)', 'stroke-width': 1, 'stroke-dasharray': '10 4 2 4', opacity: .6 }));
+  svg.append(el('line', { x1: cx, x2: cx, y1: Y((lift + Math.max(r.H, fH)) * kT) - 24, y2: baseY + 12, stroke: 'var(--muted)', 'stroke-width': 1, 'stroke-dasharray': '10 4 2 4', opacity: .6 }));
 
   // dimensions in the displayed state: outside, then inside in blue
   const rim = pts[pts.length - 1], base = pts[0];
   const rimOnTop = rim.y >= r.H - 1e-6;
   const rimIn = r.ok && !r.closed && `in ${fx(r.inRimR * 2 * kp)}`, floorIn = r.ok && `floor in ${fx(r.inFloorR * 2 * kp)}`;
   if (!flip) {
-    const topY = Y(Math.max(r.H * Math.max(kp, kg), ...pts.map(p => p.y + Math.max(0, p.hin.dy)).map(v => v * kp)));
-    if (rim.x > 0.02) hDim(X(-rim.x * kp), X(rim.x * kp), rimOnTop ? Math.min(topY, Y(r.H * kp)) - 16 : Y(rim.y * kp) - 10, `Ø ${fx(rim.x * 2 * kp)}`, rimIn);
-    hDim(X(-base.x * kp), X(base.x * kp), baseY + 20, `Ø ${fx(base.x * 2 * kp)}`, floorIn, true);
+    const topY = Math.min(YY(r.H), YY(r.H, kg), ...pts.map(p => YY(p.y + Math.max(0, p.hin.dy))));
+    if (rim.x > 0.02) hDim(X(-rim.x * kp), X(rim.x * kp), rimOnTop ? topY - 16 : YY(rim.y) - 10, `Ø ${fx(rim.x * 2 * kp)}`, rimIn);
+    hDim(X(-base.x * kp), X(base.x * kp), YY(0) + 20, `Ø ${fx(base.x * 2 * kp)}`, floorIn, true);
   } else {
     // upside down: the rim is at the bottom and the base on top
-    if (rim.x > 0.02) hDim(X(-rim.x * kp), X(rim.x * kp), rimOnTop ? Math.max(baseY, YY(rim.y)) + 20 : YY(rim.y) + 20, `Ø ${fx(rim.x * 2 * kp)}`, rimIn, true);
+    if (rim.x > 0.02) hDim(X(-rim.x * kp), X(rim.x * kp), rimOnTop ? Math.max(YY(rim.y), YY(rim.y, kg)) + 20 : YY(rim.y) + 20, `Ø ${fx(rim.x * 2 * kp)}`, rimIn, true);
     hDim(X(-base.x * kp), X(base.x * kp), Math.min(YY(0), YY(0, kg)) - 16, `Ø ${fx(base.x * 2 * kp)}`, floorIn);
   }
   if (r.maxR - Math.max(rim.x, base.x) > 0.02) {
@@ -505,7 +512,8 @@ function renderPanel(r) {
     const name = trimSel
       ? (selected === 0 ? 'Trim outline start' : selected === lp.length - 1 ? 'Trim outline meets the wall' : `Trim point ${selected}`)
       : (selected === 0 ? 'Base' : selected === lp.length - 1 ? 'Rim' : `Point ${selected}`);
-    $('ptInfo').textContent = `${name}: radius ${fx(p.x * kp)} · height ${fx(p.y * kp)} cm`;
+    const above = (state.lift || 0) + (state.upsideDown ? fit.flipH - p.y : p.y);
+    $('ptInfo').textContent = `${name}: radius ${fx(p.x * kp)} · height ${fx(above * kp)} cm`;
   }
   $('ptType').querySelectorAll('button').forEach(b => {
     b.disabled = !hasSel || (isEnd && b.dataset.v === 'sharp');
@@ -610,12 +618,9 @@ $('addLayer').addEventListener('click', () => { addLayer(); fit = null; render()
 function toModel(e) {
   const rect = svg.getBoundingClientRect(), kp = kPrimary();
   const snap = v => Math.round(v * 20) / 20; // 0.5 mm in the displayed scale
-  return {
-    x: snap((e.clientX - rect.left - fit.cx) / fit.s) / kp,
-    y: state.upsideDown
-      ? fit.flipH - snap((fit.baseY - (e.clientY - rect.top)) / fit.s) / kp
-      : snap((fit.baseY - (e.clientY - rect.top)) / fit.s) / kp,
-  };
+  // v: height above the base line; y: height in the layer's own profile
+  const v = snap((fit.baseY - (e.clientY - rect.top)) / fit.s) / kp, h = v - (state.lift || 0);
+  return { x: snap((e.clientX - rect.left - fit.cx) / fit.s) / kp, y: state.upsideDown ? fit.flipH - h : h, v };
 }
 
 svg.addEventListener('pointerdown', e => {
@@ -634,7 +639,11 @@ svg.addEventListener('pointermove', e => {
   if (!dragging) return;
   const p = toModel(e);
   if (dragging.side) moveHandle(dragging.which, dragging.i, dragging.side, p.x, p.y, e.altKey);
-  else movePoint(dragging.which, dragging.i, p.x, p.y);
+  else {
+    // the base corner moves the whole layer up or down: its lift above the base line
+    if (dragging.which === 'pts' && dragging.i === 0) setLift(state.upsideDown ? p.v - fit.flipH : p.v);
+    movePoint(dragging.which, dragging.i, p.x, p.y);
+  }
   attachTrim(state);
   render();
 });

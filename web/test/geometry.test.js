@@ -145,6 +145,20 @@ test('layers: each layer keeps its own pot and survives the file format', async 
   assert.equal(g.toPotFile(one).version, 3);
   assert.equal(g.sanitize(g.toPotFile(one)).layers[0].upsideDown, true);
 
+  // lift: saved per layer, left out at 0, nothing else changes
+  const lifted = g.clone(back);
+  lifted.layers[1].lift = 4.5;
+  const lf = JSON.parse(JSON.stringify(g.toPotFile(lifted)));
+  assert.equal(lf.layers[1].lift, 4.5);
+  assert.equal(lf.layers[0].lift, undefined);
+  assert.equal(lf.lift, undefined);
+  assert.equal(g.sanitize(lf).layers[1].lift, 4.5);
+  assert.equal(g.sanitize({ ...lf, layers: [lf.layers[0], { ...lf.layers[1], lift: -2 }] }).layers[1].lift, undefined);
+  assert.equal(g.compute(lifted.layers[1]).brimVol, t.layers[1].r.brimVol);
+  const oneLifted = g.sanitize(g.clone(g.DEFAULT_DESIGN));
+  oneLifted.layers[0].lift = 2;
+  assert.equal(g.sanitize(g.toPotFile(oneLifted)).layers[0].lift, 2);
+
   // a broken layer is dropped, not the design; no usable layers falls back to the top level
   assert.equal(g.sanitize({ ...f, layers: [f.layers[0], { pts: [] }] }).layers.length, 1);
   assert.equal(g.sanitize({ ...f, layers: [] }).layers.length, 1);

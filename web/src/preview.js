@@ -6,12 +6,12 @@ import { layerColor } from './colors.js';
 export function previewSvg(design, totals = designTotals(design)) {
   const shown = totals.layers.map((x, i) => ({ ...x, i, l: design.layers[i] })).filter(x => !x.l.hidden || x.i === 0);
   let R = 0.1, H = 0.1;
-  for (const { r } of shown) { R = Math.max(R, r.maxR); H = Math.max(H, r.H); }
+  for (const { r, l } of shown) { R = Math.max(R, r.maxR); H = Math.max(H, (l.lift || 0) + r.H); }
   const pad = 0.08 * Math.max(2 * R, H);
   const vb = `${(-R - pad).toFixed(3)} ${(-H - pad).toFixed(3)} ${(2 * R + 2 * pad).toFixed(3)} ${(H + 2 * pad).toFixed(3)}`;
-  // an upside-down layer is turned over within its own height, rim on the base line
+  // an upside-down layer is turned over within its own height; a lifted one stands higher
   const mirrored = (c, l, r) => {
-    const pt = (x, y) => `${x.toFixed(3)},${(l.upsideDown ? y - r.H : -y).toFixed(3)}`;
+    const pt = (x, y) => `${x.toFixed(3)},${(-(l.lift || 0) + (l.upsideDown ? y - r.H : -y)).toFixed(3)}`;
     return 'M' + c.map(p => pt(p.x, p.y)).join('L') + 'L' + c.slice().reverse().map(p => pt(-p.x, p.y)).join('L') + 'Z';
   };
   const sw = (0.012 * Math.max(2 * R, H)).toFixed(3);

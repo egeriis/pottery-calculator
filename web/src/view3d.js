@@ -128,7 +128,8 @@ export function createView3d({ getDesign, getView }) {
     for (const { l, i } of layers) {
       const k = view === 'thrown' ? shrinkFactor(l) : 1;
       const r = compute(l);
-      const turn = lp => (l.upsideDown ? flipLoop(lp, r.H) : lp).map(p => ({ x: p.x * k, y: p.y * k }));
+      const lift = l.lift || 0;
+      const turn = lp => (l.upsideDown ? flipLoop(lp, r.H) : lp).map(p => ({ x: p.x * k, y: (p.y + lift) * k }));
       const loop = turn(sectionLoop(r));
       for (const p of loop) { R = Math.max(R, p.x); H = Math.max(H, p.y); }
       const color = new T.Color(cssColor(layerColor(i)));

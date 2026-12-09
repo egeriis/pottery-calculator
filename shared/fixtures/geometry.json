@@ -1381,6 +1381,7 @@
             "name": "Layer 1",
             "hidden": false,
             "upsideDown": false,
+            "lift": 0,
             "brimVol": 402.6124779015952,
             "rawClayTotal": 496.8623102951169,
             "wall": 0.55
@@ -1695,6 +1696,7 @@
             "name": "Layer 1",
             "hidden": false,
             "upsideDown": false,
+            "lift": 0,
             "brimVol": 1182.973980251286,
             "rawClayTotal": 815.9210907442273,
             "wall": 0.55
@@ -1703,6 +1705,7 @@
             "name": "Medium",
             "hidden": false,
             "upsideDown": false,
+            "lift": 0,
             "brimVol": 509.00104673434197,
             "rawClayTotal": 576.8449126504585,
             "wall": 0.5
@@ -1711,6 +1714,7 @@
             "name": "Small",
             "hidden": true,
             "upsideDown": false,
+            "lift": 0,
             "brimVol": 146.9370874491494,
             "rawClayTotal": 207.3407562651026,
             "wall": 0.55
@@ -1898,7 +1902,8 @@
                 }
               }
             ],
-            "upsideDown": true
+            "upsideDown": true,
+            "lift": 13
           }
         ]
       },
@@ -1909,6 +1914,7 @@
             "name": "Body",
             "hidden": false,
             "upsideDown": false,
+            "lift": 0,
             "brimVol": 402.6124779015952,
             "rawClayTotal": 496.8623102951169,
             "wall": 0.55
@@ -1917,6 +1923,7 @@
             "name": "Lid",
             "hidden": false,
             "upsideDown": true,
+            "lift": 13,
             "brimVol": 36.027976032340455,
             "rawClayTotal": 119.9124670144191,
             "wall": 0.55
@@ -2070,6 +2077,7 @@
             "name": "Fine",
             "hidden": false,
             "upsideDown": false,
+            "lift": 0,
             "brimVol": 370.11155403833646,
             "rawClayTotal": 594.8834517802039,
             "wall": 0.7
