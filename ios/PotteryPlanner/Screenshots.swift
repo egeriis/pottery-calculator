@@ -37,6 +37,15 @@ enum Screenshots {
     var lid = layer([(1.6, 0), (3.6, 1.6), (4.6, 3.6), (4.8, 4.6)])
     lid.name = "Lid"; lid.wall = 0.5; lid.floor = 0.6; lid.upsideDown = true
     if scene == "lift" { lid.lift = 13 }
+    // a jar with a gallery for its lid: the rim folds in, so the wall bands overlap
+    func sharp(_ p: [(Double, Double)]) -> [PotteryKit.Anchor] { p.map { PotteryKit.Anchor(x: $0.0, y: $0.1, type: .sharp, hin: .zero, hout: .zero) } }
+    var gLid = PotLayer.default
+    gLid.name = "Lid"; gLid.upsideDown = true; gLid.lift = 1.7; gLid.wall = 0.55; gLid.floor = 0.65
+    gLid.pts = sharp([(5.05, 0), (5.05, 0.65), (4.15, 0.65), (4.1, 6.3)])
+    var gJar = PotLayer.default
+    gJar.name = "Jar"; gJar.wall = 0.55; gJar.floor = 0.7
+    gJar.pts = sharp([(4.3, 0), (5.7, 0), (5.7, 0.65), (5.7, 8.3), (5.16, 8.3), (5.16, 7.25), (4.15, 7.25)])
+    let gallery = Design(name: "Lidded jar", layers: [gLid, gJar])
     // the lid drawn first, the body lowered under it
     if scene == "lowered" { body.lift = -13 }
     let jar = Design(name: "Jar with lid", layers: scene == "lowered" ? [lid, body] : [body, lid])
@@ -46,12 +55,13 @@ enum Screenshots {
     case "trim", "trim-fired", "3d-trim": bigBowl
     case "layers", "3d-layers": nesting
     case "upside-down", "3d-upside-down", "lift", "lowered", "3d-lowered": jar
+    case "gallery", "3d-gallery": gallery
     default: curl
     }
     for d in [bowl, first == closed ? curl : closed, first] { _ = library.create(d) }
   }
 
   /// The design an editor scene opens, or nil for library scenes.
-  static var opensEditor: Bool { scene == "closed" || scene == "curl" || scene == "tools" || scene == "trim" || scene == "trim-fired" || scene == "3d-trim" || scene == "sizes" || scene == "layers" || scene == "3d" || scene == "3d-layers" || scene == "zoom" || scene == "upside-down" || scene == "3d-upside-down" || scene == "lift" || scene == "lowered" || scene == "3d-lowered" }
+  static var opensEditor: Bool { scene == "closed" || scene == "curl" || scene == "tools" || scene == "trim" || scene == "trim-fired" || scene == "3d-trim" || scene == "sizes" || scene == "layers" || scene == "3d" || scene == "3d-layers" || scene == "zoom" || scene == "upside-down" || scene == "3d-upside-down" || scene == "lift" || scene == "lowered" || scene == "3d-lowered" || scene == "gallery" || scene == "3d-gallery" }
   static var deleteDialog: Bool { scene == "delete" }
 }

@@ -114,6 +114,16 @@ struct ProfileCanvas: View {
       c += 1
     }
 
+    // A section's outline only where it meets the outside: a profile that folds back (a rim
+    // turned in for a lid gallery) has wall bands that overlap, whose inner edges would
+    // otherwise draw lines across the clay.
+    func outline(_ path: Path, _ color: Color, _ width: CGFloat) {
+      ctx.drawLayer { l in
+        l.clip(to: path, options: .inverse)
+        l.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: width * 2, lineJoin: .round))
+      }
+    }
+
     func mirrored(_ chain: [P], _ k: Double, _ yf: ((Double, Double) -> CGFloat)? = nil) -> Path {
       let yf = yf ?? YY
       var p = Path()
@@ -125,20 +135,8 @@ struct ProfileCanvas: View {
       return p
     }
 
-    // other layers: a light section in their colour, named at the rim
-    for o in others {
-      let color = LayerColors.color(o.i)
-      let oFlip = o.layer.upsideDown, oH = o.r.H, oLift = o.layer.lift
-      let oY = { (y: Double, k: Double) in CGFloat(fit.baseY - (oLift + (oFlip ? oH - y : y)) * k * fit.s) }
-      let path = mirrored(o.r.ok ? o.r.clayChain : o.r.outer, kp, oY)
-      ctx.fill(path, with: .color(color.opacity(0.13)))
-      ctx.stroke(path, with: .color(color.opacity(0.85)), style: StrokeStyle(lineWidth: 1.4, lineJoin: .round))
-      let rim = o.layer.pts[o.layer.pts.count - 1]
-      ctx.draw(Text(o.layer.displayName(o.i)).font(.caption2.weight(.medium)).foregroundStyle(color),
-               at: CGPoint(x: X(max(rim.x, 0.3) * kp) + 5, y: oY(rim.y, kp) - 8), anchor: .leading)
-    }
-
-    // water to the fill line (not drawn upside down, where it would hang from the floor)
+    // water to the fill line, under the other layers so they show through it
+    // (not drawn upside down, where it would hang from the floor)
     if r.ok && !flip && r.cavFill.count > 1 && r.fillLevel > ed.layer.floor {
       ctx.fill(mirrored(r.cavFill, kp), with: .color(Color.water.opacity(0.22)))
       let top = (x: r.fillLineR, y: r.fillLevel)
@@ -149,15 +147,28 @@ struct ProfileCanvas: View {
                at: CGPoint(x: X(-top.x * kp) + 6, y: YY(top.y, kp) + 10), anchor: .leading)
     }
 
+    // other layers: a light section in their colour, named at the rim
+    for o in others {
+      let color = LayerColors.color(o.i)
+      let oFlip = o.layer.upsideDown, oH = o.r.H, oLift = o.layer.lift
+      let oY = { (y: Double, k: Double) in CGFloat(fit.baseY - (oLift + (oFlip ? oH - y : y)) * k * fit.s) }
+      let path = mirrored(o.r.ok ? o.r.clayChain : o.r.outer, kp, oY)
+      ctx.fill(path, with: .color(color.opacity(0.13)))
+      outline(path, color.opacity(0.85), 1.4)
+      let rim = o.layer.pts[o.layer.pts.count - 1]
+      ctx.draw(Text(o.layer.displayName(o.i)).font(.caption2.weight(.medium)).foregroundStyle(color),
+               at: CGPoint(x: X(max(rim.x, 0.3) * kp) + 5, y: oY(rim.y, kp) - 8), anchor: .leading)
+    }
+
     // clay section
     if r.ok {
       let path = mirrored(r.clayChain, kp)
       ctx.fill(path, with: .color(clayFill))
-      ctx.stroke(path, with: .color(clay), style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+      outline(path, clay, 1.6)
     } else {
       let path = mirrored(r.outer, kp)
       ctx.fill(path, with: .color(clayFill.opacity(0.6)))
-      ctx.stroke(path, with: .color(.red), lineWidth: 1.6)
+      outline(path, .red, 1.6)
     }
 
     // trim outline (Thrown view only): the clay before trimming, as a grey dashed line like the

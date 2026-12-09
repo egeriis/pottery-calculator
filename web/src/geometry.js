@@ -328,9 +328,9 @@ export function regionVolume(loop) {
     for (let i = 0; i < n; i++) {
       const a = loop[i], b = loop[(i + 1) % n];
       if ((a.y <= ym) === (b.y <= ym)) continue;
-      hits.push({ xm: xAt(a, b, ym), x0: xAt(a, b, y0), x1: xAt(a, b, y1), w: b.y > a.y ? 1 : -1 });
+      hits.push({ i, xm: xAt(a, b, ym), x0: xAt(a, b, y0), x1: xAt(a, b, y1), w: b.y > a.y ? 1 : -1 });
     }
-    hits.sort((p, q) => p.xm - q.xm);
+    hits.sort((p, q) => p.xm - q.xm || p.i - q.i);
     let wind = 0;
     for (let h = 0; h < hits.length - 1; h++) {
       wind += hits[h].w;

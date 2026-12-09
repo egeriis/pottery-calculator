@@ -191,6 +191,73 @@ public enum Geometry {
   }
   public static func loopVolume(_ loop: [P]) -> Double { abs(signedLoopVolume(loop)) }
 
+  /// Heights where two edges of a closed loop properly cross (not where neighbours meet).
+  /// A profile that folds back on itself, like a rim turned in for a lid gallery, gives a clay
+  /// section whose wall bands overlap. Matches loopCrossings() on the website.
+  public static func loopCrossings(_ loop: [P]) -> [Double] {
+    let n = loop.count
+    struct Seg { var i: Int; var a: P; var b: P; var y0: Double; var y1: Double }
+    var segs: [Seg] = []
+    for i in 0..<n {
+      let a = loop[i], b = loop[(i + 1) % n]
+      segs.append(Seg(i: i, a: a, b: b, y0: min(a.y, b.y), y1: max(a.y, b.y)))
+    }
+    segs.sort { $0.y0 != $1.y0 ? $0.y0 < $1.y0 : $0.i < $1.i }
+    var ys: [Double] = []
+    for j in 0..<n {
+      let s1 = segs[j]
+      var k = j + 1
+      while k < n && segs[k].y0 <= s1.y1 {
+        let s2 = segs[k]
+        k += 1
+        let d = abs(s1.i - s2.i)
+        if d == 1 || d == n - 1 { continue }
+        let rx = s1.b.x - s1.a.x, ry = s1.b.y - s1.a.y, sx = s2.b.x - s2.a.x, sy = s2.b.y - s2.a.y
+        let den = rx * sy - ry * sx
+        if abs(den) < 1e-12 { continue }
+        let qx = s2.a.x - s1.a.x, qy = s2.a.y - s1.a.y
+        let t = (qx * sy - qy * sx) / den, u = (qx * ry - qy * rx) / den
+        if t > 1e-9 && t < 1 - 1e-9 && u > 1e-9 && u < 1 - 1e-9 { ys.append(s1.a.y + t * ry) }
+      }
+    }
+    return ys
+  }
+
+  /// Volume of revolution of the region a closed loop encloses, counting overlaps once
+  /// (nonzero winding). Same as loopVolume for a loop that doesn't cross itself; for one that
+  /// does, worked out exactly slab by slab. Matches regionVolume() on the website.
+  public static func regionVolume(_ loop: [P]) -> Double {
+    let crossings = loopCrossings(loop)
+    if crossings.isEmpty { return loopVolume(loop) }
+    let n = loop.count
+    let ys = (loop.map { $0.y } + crossings).sorted()
+    func xAt(_ a: P, _ b: P, _ y: Double) -> Double { a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y) }
+    struct Hit { var i: Int; var xm, x0, x1: Double; var w: Int }
+    var v = 0.0
+    for k in 0..<(ys.count - 1) {
+      let y0 = ys[k], y1 = ys[k + 1]
+      if y1 - y0 < 1e-12 { continue }
+      let ym = (y0 + y1) / 2
+      var hits: [Hit] = []
+      for i in 0..<n {
+        let a = loop[i], b = loop[(i + 1) % n]
+        if (a.y <= ym) == (b.y <= ym) { continue }
+        hits.append(Hit(i: i, xm: xAt(a, b, ym), x0: xAt(a, b, y0), x1: xAt(a, b, y1), w: b.y > a.y ? 1 : -1))
+      }
+      hits.sort { $0.xm != $1.xm ? $0.xm < $1.xm : $0.i < $1.i }
+      var wind = 0
+      for h in 0..<max(0, hits.count - 1) {
+        wind += hits[h].w
+        if wind == 0 { continue }
+        let L = hits[h], R = hits[h + 1]
+        // x is linear across the slab, so Simpson's rule is exact for x²
+        func f(_ xl: Double, _ xr: Double) -> Double { xr * xr - xl * xl }
+        v += (y1 - y0) / 6 * (f(L.x0, R.x0) + 4 * f(L.xm, R.xm) + f(L.x1, R.x1))
+      }
+    }
+    return abs(v) * Double.pi
+  }
+
   // MARK: Trim outline
   // An optional second outline around the lower pot: the clay as thrown, before trimming.
   // The clay between it and the finished wall is what gets trimmed away.
@@ -265,11 +332,11 @@ public enum Geometry {
     let cavity = [P(x: 0, y: s.floor)] + inner + [P(x: 0, y: end.y)]
     res.cavBrim = clipBelow(cavity, res.brim)
     res.cavFill = clipBelow(cavity, res.fillLevel)
-    res.brimVol = loopVolume(res.cavBrim)
-    res.fillVol = res.fillLevel > s.floor ? loopVolume(res.cavFill) : 0
+    res.brimVol = regionVolume(res.cavBrim)
+    res.fillVol = res.fillLevel > s.floor ? regionVolume(res.cavFill) : 0
     for p in res.cavFill where abs(p.y - res.fillLevel) < 1e-9 { res.fillLineR = max(res.fillLineR, p.x) }
     res.clayChain = outer + inner.reversed()
-    res.clay = loopVolume([P(x: 0, y: 0)] + res.clayChain + [P(x: 0, y: s.floor)])
+    res.clay = regionVolume([P(x: 0, y: 0)] + res.clayChain + [P(x: 0, y: s.floor)])
     addTrim(s, &res)
 
     res.inRimR = end.x
@@ -322,6 +389,9 @@ extension Design {
       let r = Geometry.compute(l)
       return (r, Geometry.rawClay(l, r).total)
     }
-    return (each, each.reduce(0) { $0 + $1.r.brimVol }, each.reduce(0) { $0 + $1.clay })
+    // upside-down layers (lids and the like) hold nothing as they sit, so they don't add capacity
+    var capacity = 0.0
+    for (i, x) in each.enumerated() where !layers[i].upsideDown { capacity += x.r.brimVol }
+    return (each, capacity, each.reduce(0) { $0 + $1.clay })
   }
 }
