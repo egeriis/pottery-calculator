@@ -41,9 +41,8 @@ struct Pot3DView: View {
             }
             .pickerStyle(.segmented).frame(width: 170)
             Spacer()
-            Toggle(isOn: $cut) { Label("Cut away", systemImage: "chart.pie") }
+            Toggle("Cut away", isOn: $cut)
               .toggleStyle(.button)
-              .labelStyle(.titleAndIcon)
           }
         }
     }
