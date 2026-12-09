@@ -357,7 +357,7 @@ private struct EditorContent: View {
     let totals = ed.design.totals()
     let many = ed.design.layers.count > 1
     return VStack(alignment: .leading, spacing: 6) {
-      ScrollView(.horizontal, showsIndicators: false) {
+      ScrollViewReader { proxy in ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: 8) {
           ForEach(Array(ed.design.layers.enumerated()), id: \.offset) { i, l in
             let chip = layerChip(i, l, clay: totals.layers[i].clay)
@@ -370,6 +370,7 @@ private struct EditorContent: View {
             }
             .buttonStyle(.plain)
             .contextMenu { layerActions(i, l) }
+            .id(i)
           }
           Button { ed.addLayer(); commit() } label: {
             Label("Add layer", systemImage: "plus").font(.subheadline)
@@ -381,6 +382,10 @@ private struct EditorContent: View {
           .disabled(!ed.canAddLayer).opacity(ed.canAddLayer ? 1 : 0.4)
         }
         .padding(.vertical, 2)
+      }
+      // keep the selected layer in view
+      .onAppear { proxy.scrollTo(ed.active, anchor: .center) }
+      .onChange(of: ed.active) { withAnimation { proxy.scrollTo(ed.active, anchor: .center) } }
       }
       if many {
         (Text("All \(ed.design.layers.count) layers: ") + Text(Format.weight(totals.clay, wUnit)).fontWeight(.semibold)
