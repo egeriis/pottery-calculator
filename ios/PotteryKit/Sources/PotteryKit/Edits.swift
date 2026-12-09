@@ -4,7 +4,7 @@ import Foundation
 public enum PointMode: String, CaseIterable, Sendable { case smooth, sharp, straight }
 public enum InsideSize: Sendable { case rim, max, floor, depth }
 
-extension Design {
+extension PotLayer {
   /// Overall height: the highest point of the wall, which needn't be the rim.
   public var height: Double { Geometry.maxHeight(pts) }
 
@@ -64,9 +64,9 @@ extension Design {
   /// Which outline an edit applies to: the pot's wall, or the trim outline.
   public enum Line: Sendable, Equatable { case wall, trim }
 
-  static func path(_ line: Line) -> WritableKeyPath<Design, [Anchor]> { line == .wall ? \Design.pts : \Design.trimPts }
+  static func path(_ line: Line) -> WritableKeyPath<PotLayer, [Anchor]> { line == .wall ? \PotLayer.pts : \PotLayer.trimPts }
   /// The anchors of an outline; none for the trim outline while it's switched off.
-  public func anchors(_ line: Line) -> [Anchor] { line == .trim && !hasTrimOutline ? [] : self[keyPath: Design.path(line)] }
+  public func anchors(_ line: Line) -> [Anchor] { line == .trim && !hasTrimOutline ? [] : self[keyPath: PotLayer.path(line)] }
   public static func maxAnchors(_ line: Line) -> Int { line == .wall ? maxWallPoints + 2 : maxTrimPoints }
 
   public mutating func movePoint(_ i: Int, x: Double, y: Double) {
@@ -114,7 +114,7 @@ extension Design {
   public enum Side: Sendable { case hin, hout }
 
   public mutating func moveHandle(_ i: Int, _ side: Side, x: Double, y: Double, breakSmooth: Bool = false, line: Line = .wall) {
-    let k = Design.path(line)
+    let k = PotLayer.path(line)
     var a = self[keyPath: k]
     defer { self[keyPath: k] = a }
     let h = Handle(dx: x - a[i].x, dy: y - a[i].y)
@@ -134,16 +134,16 @@ extension Design {
     return p.type == .sharp ? .sharp : .smooth
   }
 
-  public func pointMode(_ i: Int, line: Line = .wall) -> PointMode { Design.mode(of: anchors(line)[i]) }
+  public func pointMode(_ i: Int, line: Line = .wall) -> PointMode { PotLayer.mode(of: anchors(line)[i]) }
 
   public mutating func setPointMode(_ i: Int, _ mode: PointMode, line: Line = .wall) {
-    let k = Design.path(line)
+    let k = PotLayer.path(line)
     var a = self[keyPath: k]
     guard a.indices.contains(i) else { return }
     defer { self[keyPath: k] = a }
     let isEnd = i == 0 || i == a.count - 1
     if mode == .straight { a[i].type = .sharp; a[i].hin = .zero; a[i].hout = .zero; return }
-    if Design.mode(of: a[i]) == .straight { Geometry.autoHandle(&a, i) }
+    if PotLayer.mode(of: a[i]) == .straight { Geometry.autoHandle(&a, i) }
     a[i].type = isEnd ? .smooth : (mode == .sharp ? .sharp : .smooth)
     if mode == .smooth && !isEnd {
       // line the handles up along their average direction, keeping each one's length
@@ -159,7 +159,7 @@ extension Design {
   /// Split segment i at t without changing the curve's shape (de Casteljau). Returns the new point's index.
   @discardableResult
   public mutating func splitSegment(_ i: Int, _ t: Double, line: Line = .wall) -> Int {
-    let k = Design.path(line)
+    let k = PotLayer.path(line)
     var a = self[keyPath: k]
     let c = Geometry.segCtrl(a, i)
     func L(_ a: P, _ b: P) -> P { P(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t) }
@@ -175,8 +175,8 @@ extension Design {
     return i + 1
   }
 
-  public var canAddPoint: Bool { pts.count - 2 < Design.maxWallPoints }
-  public func canAddPoint(_ line: Line) -> Bool { anchors(line).count < Design.maxAnchors(line) }
+  public var canAddPoint: Bool { pts.count - 2 < PotLayer.maxWallPoints }
+  public func canAddPoint(_ line: Line) -> Bool { anchors(line).count < PotLayer.maxAnchors(line) }
 
   static func nearestOnCurve(_ a: [Anchor], _ x: Double, _ y: Double) -> (d: Double, i: Int, t: Double) {
     var best = (d: Double.infinity, i: 0, t: 0.0)
@@ -193,7 +193,7 @@ extension Design {
   /// Add a point near (x, y): on the wall if within `tol`, otherwise at that height. Returns its index.
   public mutating func addPoint(atX x: Double, y: Double, tolerance tol: Double) -> Int? {
     guard canAddPoint else { return nil }
-    let best = Design.nearestOnCurve(pts, x, y)
+    let best = PotLayer.nearestOnCurve(pts, x, y)
     if best.d <= tol { return splitSegment(best.i, best.t) }
 
     // away from the wall: add it to the nearest stretch of wall, where you tapped
@@ -207,8 +207,8 @@ extension Design {
   /// Add a point to the trim outline if (x, y) is within `tol` of it and nearer to it than to the wall.
   public mutating func addTrimPoint(atX x: Double, y: Double, tolerance tol: Double) -> Int? {
     guard hasTrimOutline, canAddPoint(.trim) else { return nil }
-    let bt = Design.nearestOnCurve(trimPts, x, y)
-    guard bt.d <= tol, bt.d <= Design.nearestOnCurve(pts, x, y).d else { return nil }
+    let bt = PotLayer.nearestOnCurve(trimPts, x, y)
+    guard bt.d <= tol, bt.d <= PotLayer.nearestOnCurve(pts, x, y).d else { return nil }
     return splitSegment(bt.i, bt.t, line: .trim)
   }
 
@@ -225,7 +225,7 @@ extension Design {
   }
 
   public mutating func removePoint(_ i: Int, line: Line = .wall) {
-    let k = Design.path(line)
+    let k = PotLayer.path(line)
     if i <= 0 || i >= self[keyPath: k].count - 1 { return }
     self[keyPath: k].remove(at: i)
   }

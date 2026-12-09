@@ -16,7 +16,7 @@ final class GeometryTests: XCTestCase {
     XCTAssertGreaterThanOrEqual(cases.count, 10)
     for c in cases {
       let label = c["label"] as? String ?? "?"
-      let design = try XCTUnwrap(Design.sanitize(c["design"]), label)
+      let design = try XCTUnwrap(PotLayer.sanitize(c["design"]), label)
       let exp = try XCTUnwrap(c["expected"] as? [String: Any], label)
       let r = Geometry.compute(design)
       let clay = Geometry.rawClay(design, r)
@@ -46,10 +46,12 @@ final class GeometryTests: XCTestCase {
   }
 
   func testPotFileRoundTrip() throws {
-    let d = Design.default
-    let json = try PotFile(d).json()
-    let back = try XCTUnwrap(Design.fromJSON(json))
-    XCTAssertEqual(back.name, d.name)
+    let design = Design.default, d = design.layers[0]
+    let json = try PotFile(design).json()
+    let file = try XCTUnwrap(Design.fromJSON(json))
+    XCTAssertEqual(file.name, design.name)
+    XCTAssertEqual(file.layers.count, 1)
+    let back = file.layers[0]
     XCTAssertEqual(back.pts.count, d.pts.count)
     // Linux's JSON parser can be off in the last bit, so compare closely rather than exactly.
     for (a, b) in zip(back.pts, d.pts) {
@@ -63,13 +65,17 @@ final class GeometryTests: XCTestCase {
 
   func testOldFilesGetHandles() {
     let d = Design.sanitize(["name": "Old", "pts": [["x": 3, "y": 1], ["x": 4, "y": 8]]] as [String: Any])
-    XCTAssertEqual(d?.pts[0].y, 0)
-    XCTAssertNotEqual(d?.pts[0].hout, .zero)
+    XCTAssertEqual(d?.name, "Old")
+    XCTAssertEqual(d?.layers.count, 1)
+    XCTAssertEqual(d?.layers[0].name, "")
+    XCTAssertEqual(d?.layers[0].pts[0].y, 0)
+    XCTAssertNotEqual(d?.layers[0].pts[0].hout, .zero)
     XCTAssertNil(Design.sanitize(["pts": [["x": 3, "y": 0]]] as [String: Any]))
   }
 
   func testTrimOutline() throws {
-    var d = Design.default
+    var d = PotLayer.default
+    func one(_ l: PotLayer) -> Design { Design(name: "x", layers: [l]) }
     XCTAssertFalse(Geometry.rawClay(d, Geometry.compute(d)).fromOutline)
     d.addTrimOutline()
     XCTAssertTrue(d.hasTrimOutline)
@@ -86,8 +92,8 @@ final class GeometryTests: XCTestCase {
     XCTAssertLessThan(Geometry.nearestOnProfile(Geometry.sampleOuter(d.pts), P(x: end.x, y: end.y)).d, 1e-9)
 
     // kept through the database format; left out when there is none
-    let data = try JSONEncoder().encode(PotData(d))
-    let back = try JSONDecoder().decode(PotData.self, from: data).design(named: "x")
+    let data = try JSONEncoder().encode(PotData(one(d)))
+    let back = try JSONDecoder().decode(PotData.self, from: data).design(named: "x").layers[0]
     XCTAssertEqual(back.trimPts.count, d.trimPts.count)
 
     // switching off keeps the outline, and switching on brings the same one back
@@ -96,7 +102,7 @@ final class GeometryTests: XCTestCase {
     XCTAssertFalse(d.hasTrimOutline)
     XCTAssertEqual(Geometry.compute(d).trimVol, 0)
     XCTAssertFalse(Geometry.rawClay(d, Geometry.compute(d)).fromOutline)
-    let off = try JSONDecoder().decode(PotData.self, from: try JSONEncoder().encode(PotData(d))).design(named: "x")
+    let off = try JSONDecoder().decode(PotData.self, from: try JSONEncoder().encode(PotData(one(d)))).design(named: "x").layers[0]
     XCTAssertTrue(off.trimOff)
     XCTAssertEqual(off.trimPts.count, drawn.count)
     d.addTrimOutline()
@@ -108,5 +114,65 @@ final class GeometryTests: XCTestCase {
 
     let plain = String(decoding: try JSONEncoder().encode(PotData(Design.default)), as: UTF8.self)
     XCTAssertFalse(plain.contains("trimPts"))
+  }
+
+  /// Whole design files, old and with layers, read the same way as on the website.
+  func testFilesMatchWebsite() throws {
+    let data = try Data(contentsOf: Self.fixturesURL)
+    let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    let files = try XCTUnwrap(root["files"] as? [[String: Any]])
+    XCTAssertGreaterThanOrEqual(files.count, 3)
+    for f in files {
+      let label = f["label"] as? String ?? "?"
+      let d = try XCTUnwrap(Design.sanitize(f["file"]), label)
+      let exp = try XCTUnwrap(f["expected"] as? [String: Any], label)
+      XCTAssertEqual(d.name, exp["name"] as? String, label)
+      let layers = try XCTUnwrap(exp["layers"] as? [[String: Any]], label)
+      XCTAssertEqual(d.layers.count, layers.count, label)
+      let totals = d.totals()
+      for (i, e) in layers.enumerated() where i < d.layers.count {
+        let l = d.layers[i]
+        XCTAssertEqual(l.displayName(i), e["name"] as? String, "\(label) layer \(i)")
+        XCTAssertEqual(l.hidden, e["hidden"] as? Bool, "\(label) layer \(i)")
+        for (k, v) in [("brimVol", totals.layers[i].r.brimVol), ("rawClayTotal", totals.layers[i].clay), ("wall", l.wall)] {
+          let ev = try XCTUnwrap(Self.number(e[k]), "\(label) layer \(i): \(k)")
+          XCTAssertEqual(v, ev, accuracy: max(1e-9, abs(ev) * 1e-9), "\(label) layer \(i): \(k)")
+        }
+      }
+    }
+  }
+
+  func testLayersSurviveTheDatabaseFormat() throws {
+    // one plain layer: stored exactly as before layers (version 2, no list)
+    let plain = String(decoding: try JSONEncoder().encode(PotData(.default)), as: UTF8.self)
+    XCTAssertFalse(plain.contains("layers"))
+    XCTAssertTrue(plain.contains("\"version\":2"))
+
+    var d = Design.default
+    d.name = "Nesting bowls"
+    var small = d.layers[0].newLayer()
+    small.name = "Small"; small.wall = 0.4; small.addTrimOutline()
+    var tiny = small.newLayer()
+    tiny.hidden = true; tiny.shrink = 8
+    d.layers += [small, tiny]
+
+    let data = try JSONEncoder().encode(PotData(d))
+    let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    XCTAssertEqual(GeometryTests.number(json["version"]), 3)
+    XCTAssertEqual((json["layers"] as? [Any])?.count, 3)
+    XCTAssertEqual((json["pts"] as? [Any])?.count, d.layers[0].pts.count) // first layer mirrored at the top
+
+    let back = try JSONDecoder().decode(PotData.self, from: data).design(named: d.name)
+    XCTAssertEqual(back.layers.count, 3)
+    XCTAssertEqual(back.layers.map { $0.name }, ["", "Small", ""])
+    XCTAssertEqual(back.layers.map { $0.hidden }, [false, false, true])
+    XCTAssertEqual(back.layers[1].wall, 0.4, accuracy: 1e-12)
+    XCTAssertTrue(back.layers[1].hasTrimOutline)
+    XCTAssertEqual(back.layers[2].shrink, 8, accuracy: 1e-12)
+    XCTAssertEqual(back.layers[2].displayName(2), "Layer 3")
+
+    let t = back.totals()
+    XCTAssertLessThan(t.layers[1].r.brimVol, t.layers[0].r.brimVol)
+    XCTAssertEqual(t.clay, t.layers.reduce(0) { $0 + $1.clay }, accuracy: 1e-9)
   }
 }

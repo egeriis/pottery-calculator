@@ -3,7 +3,7 @@ import XCTest
 
 final class EditsTests: XCTestCase {
   func testInsideSizesLandOnTarget() {
-    var d = Design.default
+    var d = PotLayer.default
     d.setInside(.rim, 7.2)
     XCTAssertEqual(Geometry.compute(d).inRimR * 2, 7.2, accuracy: 1e-3)
     d.setInside(.depth, 8)
@@ -13,22 +13,22 @@ final class EditsTests: XCTestCase {
   }
 
   func testAddAndRemovePoints() {
-    var d = Design.default
+    var d = PotLayer.default
     let before = Geometry.compute(d).brimVol
     let i = d.addPointInBiggestGap()
     XCTAssertNotNil(i)
     XCTAssertEqual(d.pts.count, 5)
     XCTAssertEqual(Geometry.compute(d).brimVol, before, accuracy: 0.5) // splitting keeps the shape
     while d.canAddPoint { d.addPointInBiggestGap() }
-    XCTAssertEqual(d.pts.count, Design.maxWallPoints + 2)
+    XCTAssertEqual(d.pts.count, PotLayer.maxWallPoints + 2)
     d.removePoint(1)
-    XCTAssertEqual(d.pts.count, Design.maxWallPoints + 1)
+    XCTAssertEqual(d.pts.count, PotLayer.maxWallPoints + 1)
     d.removePoint(0) // base can't be removed
-    XCTAssertEqual(d.pts.count, Design.maxWallPoints + 1)
+    XCTAssertEqual(d.pts.count, PotLayer.maxWallPoints + 1)
   }
 
   func testPointModes() {
-    var d = Design.default
+    var d = PotLayer.default
     d.setPointMode(1, .straight)
     XCTAssertEqual(d.pointMode(1), .straight)
     d.setPointMode(1, .smooth)

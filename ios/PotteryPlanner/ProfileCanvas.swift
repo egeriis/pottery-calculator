@@ -19,26 +19,29 @@ struct ProfileCanvas: View {
   }
 
   struct Fit: Equatable { var s: Double; var cx: Double; var baseY: Double }
-  enum Target: Equatable { case anchor(Design.Line, Int), handle(Design.Line, Int, Design.Side) }
+  enum Target: Equatable { case anchor(PotLayer.Line, Int), handle(PotLayer.Line, Int, PotLayer.Side) }
 
   var body: some View {
     GeometryReader { geo in
-      let r = ed.results
-      let fit = dragFit ?? Self.fit(ed.design, r, kT: ed.kThrown, size: geo.size, editing: ed.editing)
-      Canvas { ctx, size in draw(&ctx, size: size, r: r, fit: fit) }
+      let r = ed.results, others = ed.others
+      let fit = dragFit ?? Self.fit(ed.layer, r, others: others.map { $0.r }, kT: ed.kThrown, size: geo.size, editing: ed.editing)
+      Canvas { ctx, size in draw(&ctx, size: size, r: r, others: others, fit: fit) }
         .contentShape(Rectangle())
         .gesture(drag(fit), including: ed.editing ? .all : .none)
+        // tap another layer to select it (while editing, the drag gesture handles taps)
+        .simultaneousGesture(SpatialTapGesture().onEnded { v in _ = pickLayer(at: v.location, fit) }, including: ed.editing ? .none : .all)
     }
     .accessibilityElement()
     .accessibilityLabel("Pot cross-section")
-    .accessibilityValue("Height \(Format.fx(ed.results.H * ed.k)) centimetres, rim \(Format.fx(ed.design.pts.last!.x * 2 * ed.k)) centimetres across")
+    .accessibilityValue("Height \(Format.fx(ed.results.H * ed.k)) centimetres, rim \(Format.fx(ed.layer.pts.last!.x * 2 * ed.k)) centimetres across")
   }
 
-  static func fit(_ d: Design, _ r: Results, kT: Double, size: CGSize, editing: Bool = false) -> Fit {
+  static func fit(_ d: PotLayer, _ r: Results, others: [Results] = [], kT: Double, size: CGSize, editing: Bool = false) -> Fit {
     var R = r.maxR, Ht = r.H
     for p in d.pts + d.anchors(.trim) {
       for h in [p.hin, p.hout] { R = max(R, p.x, p.x + h.dx); Ht = max(Ht, p.y + h.dy) }
     }
+    for o in others { R = max(R, o.maxR); Ht = max(Ht, o.H) }
     R *= kT; Ht *= kT
     // room for the depth label at the side, and for the tools palette along the top while editing
     let padX = 62.0, padT = editing ? 72.0 : 40.0, padB = 40.0
@@ -54,8 +57,11 @@ struct ProfileCanvas: View {
   private var grid: Color { scheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.05) }
   private var gridStrong: Color { scheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.09) }
 
-  private func draw(_ ctx: inout GraphicsContext, size: CGSize, r: Results, fit: Fit) {
+  private func draw(_ ctx: inout GraphicsContext, size: CGSize, r: Results, others: [(i: Int, layer: PotLayer, r: Results)], fit: Fit) {
     let kp = ed.k, kg = ed.kGhost, kT = ed.kThrown
+    // the selected layer is drawn in its own colour; the first layer's is the clay colour
+    let clay = LayerColors.color(ed.active)
+    let clayFill = ed.active == 0 ? Color.clayFill.opacity(scheme == .dark ? 0.55 : 1) : clay.opacity(scheme == .dark ? 0.34 : 0.3)
     let X = { (x: Double) in CGFloat(fit.cx + x * fit.s) }
     let Y = { (y: Double) in CGFloat(fit.baseY - y * fit.s) }
     let w = Double(size.width), h = Double(size.height)
@@ -84,8 +90,19 @@ struct ProfileCanvas: View {
       return p
     }
 
+    // other layers: a light section in their colour, named at the rim
+    for o in others {
+      let color = LayerColors.color(o.i)
+      let path = mirrored(o.r.ok ? o.r.clayChain : o.r.outer, kp)
+      ctx.fill(path, with: .color(color.opacity(0.13)))
+      ctx.stroke(path, with: .color(color.opacity(0.85)), style: StrokeStyle(lineWidth: 1.4, lineJoin: .round))
+      let rim = o.layer.pts[o.layer.pts.count - 1]
+      ctx.draw(Text(o.layer.displayName(o.i)).font(.caption2.weight(.medium)).foregroundStyle(color),
+               at: CGPoint(x: X(max(rim.x, 0.3) * kp) + 5, y: Y(rim.y * kp) - 8), anchor: .leading)
+    }
+
     // water to the fill line
-    if r.ok && r.cavFill.count > 1 && r.fillLevel > ed.design.floor {
+    if r.ok && r.cavFill.count > 1 && r.fillLevel > ed.layer.floor {
       ctx.fill(mirrored(r.cavFill, kp), with: .color(Color.water.opacity(0.22)))
       let top = (x: r.fillLineR, y: r.fillLevel)
       var line = Path()
@@ -98,23 +115,23 @@ struct ProfileCanvas: View {
     // clay section
     if r.ok {
       let path = mirrored(r.clayChain, kp)
-      ctx.fill(path, with: .color(Color.clayFill.opacity(scheme == .dark ? 0.55 : 1)))
-      ctx.stroke(path, with: .color(.clay), style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+      ctx.fill(path, with: .color(clayFill))
+      ctx.stroke(path, with: .color(clay), style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
     } else {
       let path = mirrored(r.outer, kp)
-      ctx.fill(path, with: .color(Color.clayFill.opacity(0.6)))
+      ctx.fill(path, with: .color(clayFill.opacity(0.6)))
       ctx.stroke(path, with: .color(.red), lineWidth: 1.6)
     }
 
     // trim outline: the clay as thrown, before trimming, hatched where it's trimmed away
     if !r.trimLoop.isEmpty {
-      let tp = Geometry.sampleOuter(ed.design.trimPts, per: 24)
+      let tp = Geometry.sampleOuter(ed.layer.trimPts, per: 24)
       for sgn in [1.0, -1.0] {
         var region = Path()
         region.move(to: CGPoint(x: X(sgn * r.trimLoop[0].x * kp), y: Y(r.trimLoop[0].y * kp)))
         for q in r.trimLoop.dropFirst() { region.addLine(to: CGPoint(x: X(sgn * q.x * kp), y: Y(q.y * kp))) }
         region.closeSubpath()
-        ctx.fill(region, with: .color(Color.clayFill.opacity(0.35)))
+        ctx.fill(region, with: .color(clayFill.opacity(0.35)))
         let box = region.boundingRect
         ctx.drawLayer { layer in
           layer.clip(to: region)
@@ -124,12 +141,12 @@ struct ProfileCanvas: View {
             hatch.move(to: CGPoint(x: x, y: box.maxY)); hatch.addLine(to: CGPoint(x: x + box.height, y: box.minY))
             x += 6
           }
-          layer.stroke(hatch, with: .color(Color.clay.opacity(0.8)), lineWidth: 1)
+          layer.stroke(hatch, with: .color(clay.opacity(0.8)), lineWidth: 1)
         }
         var outline = Path()
         outline.move(to: CGPoint(x: X(sgn * tp[0].x * kp), y: Y(tp[0].y * kp)))
         for q in tp.dropFirst() { outline.addLine(to: CGPoint(x: X(sgn * q.x * kp), y: Y(q.y * kp))) }
-        ctx.stroke(outline, with: .color(.clay), style: StrokeStyle(lineWidth: 1.4, dash: [4, 3]))
+        ctx.stroke(outline, with: .color(clay), style: StrokeStyle(lineWidth: 1.4, dash: [4, 3]))
       }
     }
 
@@ -149,7 +166,7 @@ struct ProfileCanvas: View {
     ctx.stroke(axis, with: .color(.gray.opacity(0.6)), style: StrokeStyle(lineWidth: 1, dash: [10, 4, 2, 4]))
 
     // dimensions in the displayed state: outside, then inside in blue
-    let pts = ed.design.pts
+    let pts = ed.layer.pts
     let rim = pts[pts.count - 1], base = pts[0]
     let topY = min(Double(Y(r.H * max(kp, kg))), pts.map { Double(Y(($0.y + max(0, $0.hin.dy)) * kp)) }.min() ?? 0)
     // the rim may sit below the shoulder, or close at the axis (then there is nothing to measure)
@@ -167,32 +184,32 @@ struct ProfileCanvas: View {
     }
     vDim(&ctx, X(r.maxR * kT) + 18, CGFloat(fit.baseY), Y(r.H * kp), Format.fx(r.H * kp), color: ink, leading: true)
     if r.ok {
-      vDim(&ctx, X(-r.maxR * kT) - 18, Y(ed.design.floor * kp), Y(r.brim * kp), "depth\n\(Format.fx(r.depth * kp))", color: .water, leading: false)
+      vDim(&ctx, X(-r.maxR * kT) - 18, Y(ed.layer.floor * kp), Y(r.brim * kp), "depth\n\(Format.fx(r.depth * kp))", color: .water, leading: false)
     }
 
     // handles and anchors, trim outline first so the wall's points sit on top
     guard ed.editing else { return }
-    for line in [Design.Line.trim, .wall] {
-      let lp = ed.design.anchors(line), lineInk: Color = line == .trim ? .clay : ink
+    for line in [PotLayer.Line.trim, .wall] {
+      let lp = ed.layer.anchors(line), lineInk: Color = line == .trim ? clay : ink
       for (i, p) in lp.enumerated() {
         let sel = line == ed.selLine && i == ed.selected
-        for side in [Design.Side.hin, .hout] {
+        for side in [PotLayer.Side.hin, .hout] {
           if (i == 0 && side == .hin) || (i == lp.count - 1 && side == .hout) { continue }
           let hd = side == .hin ? p.hin : p.hout
           if hd.length < 1e-6 { continue }
           let a = CGPoint(x: X(p.x * kp), y: Y(p.y * kp)), hp = CGPoint(x: X((p.x + hd.dx) * kp), y: Y((p.y + hd.dy) * kp))
           var l = Path(); l.move(to: a); l.addLine(to: hp)
-          ctx.stroke(l, with: .color(Color.clay.opacity(sel ? 1 : 0.4)), lineWidth: 1)
+          ctx.stroke(l, with: .color(clay.opacity(sel ? 1 : 0.4)), lineWidth: 1)
           let dot = Path(ellipseIn: CGRect(x: hp.x - 5, y: hp.y - 5, width: 10, height: 10))
           ctx.fill(dot, with: .color(Color(.systemBackground)))
-          ctx.stroke(dot, with: .color(Color.clay.opacity(sel ? 1 : 0.55)), lineWidth: 1.5)
+          ctx.stroke(dot, with: .color(clay.opacity(sel ? 1 : 0.55)), lineWidth: 1.5)
         }
       }
       for (i, p) in lp.enumerated() {
         let end = i == 0 || i == lp.count - 1, sel = line == ed.selLine && i == ed.selected
         let a = CGPoint(x: X(p.x * kp), y: Y(p.y * kp)), rr: CGFloat = (sel ? 9 : 7.5) * (line == .trim ? 0.85 : 1)
         let shape: Path
-        if ed.design.pointMode(i, line: line) == .smooth {
+        if ed.layer.pointMode(i, line: line) == .smooth {
           shape = Path(ellipseIn: CGRect(x: a.x - rr, y: a.y - rr, width: rr * 2, height: rr * 2))
         } else {
           var d = Path()
@@ -201,7 +218,7 @@ struct ProfileCanvas: View {
           shape = d
         }
         ctx.fill(shape, with: .color(end ? Color(.systemBackground) : lineInk))
-        ctx.stroke(shape, with: .color(sel ? (line == .trim ? ink : .clay) : lineInk), lineWidth: end || sel ? 2.5 : 1.5)
+        ctx.stroke(shape, with: .color(sel ? (line == .trim ? ink : clay) : lineInk), lineWidth: end || sel ? 2.5 : 1.5)
       }
     }
   }
@@ -229,6 +246,30 @@ struct ProfileCanvas: View {
 
   // MARK: Touch
 
+  /// Selects the other layer under a tap: the smallest one whose outline holds the point,
+  /// unless the point is inside the selected layer and that one is smaller. Returns true if it switched.
+  @discardableResult
+  private func pickLayer(at pt: CGPoint, _ fit: Fit) -> Bool {
+    let kp = ed.k
+    func silhouette(_ r: Results) -> Path {
+      var p = Path()
+      guard let first = r.outer.first else { return p }
+      let X = { (x: Double) in CGFloat(fit.cx + x * kp * fit.s) }, Y = { (y: Double) in CGFloat(fit.baseY - y * kp * fit.s) }
+      p.move(to: CGPoint(x: X(first.x), y: Y(first.y)))
+      for q in r.outer.dropFirst() { p.addLine(to: CGPoint(x: X(q.x), y: Y(q.y))) }
+      for q in r.outer.reversed() { p.addLine(to: CGPoint(x: X(-q.x), y: Y(q.y))) }
+      p.closeSubpath()
+      return p
+    }
+    let size = { (r: Results) in r.maxR * r.H }
+    let hits = ed.others.filter { silhouette($0.r).contains(pt) }.min { size($0.r) < size($1.r) }
+    guard let hit = hits else { return false }
+    let own = ed.results
+    if silhouette(own).contains(pt) && size(own) <= size(hit.r) { return false }
+    ed.setActive(hit.i)
+    return true
+  }
+
   private func toModel(_ pt: CGPoint, _ fit: Fit) -> (x: Double, y: Double) {
     let snap = { (v: Double) in (v * 20).rounded() / 20 } // 0.5 mm in the displayed scale
     return (snap((Double(pt.x) - fit.cx) / fit.s) / ed.k, snap((fit.baseY - Double(pt.y)) / fit.s) / ed.k)
@@ -242,10 +283,10 @@ struct ProfileCanvas: View {
       let d = hypot(Double(pt.x) - x, Double(pt.y) - y)
       if d <= radius && (best == nil || d < best!.1) { best = (t, d) }
     }
-    for line in [Design.Line.wall, .trim] {
-      let pts = ed.design.anchors(line)
+    for line in [PotLayer.Line.wall, .trim] {
+      let pts = ed.layer.anchors(line)
       for (i, p) in pts.enumerated() {
-        for side in [Design.Side.hin, .hout] {
+        for side in [PotLayer.Side.hin, .hout] {
           if (i == 0 && side == .hin) || (i == pts.count - 1 && side == .hout) { continue }
           let hd = side == .hin ? p.hin : p.hout
           if hd.length < 1e-6 { continue }
@@ -255,8 +296,8 @@ struct ProfileCanvas: View {
     }
     // anchors win when they overlap a handle
     if let b = best { best = (b.0, b.1 + 6) }
-    for line in [Design.Line.wall, .trim] {
-      for (i, p) in ed.design.anchors(line).enumerated() { consider(.anchor(line, i), X(p.x * kp), Y(p.y * kp), 24) }
+    for line in [PotLayer.Line.wall, .trim] {
+      for (i, p) in ed.layer.anchors(line).enumerated() { consider(.anchor(line, i), X(p.x * kp), Y(p.y * kp), 24) }
     }
     return best?.0
   }
@@ -276,10 +317,10 @@ struct ProfileCanvas: View {
         guard let target, hypot(v.translation.width, v.translation.height) > 2 else { return }
         let m = toModel(v.location, dragFit ?? fit)
         switch target {
-        case .anchor(let line, let i): ed.design.movePoint(i, x: m.x, y: m.y, line: line)
-        case .handle(let line, let i, let side): ed.design.moveHandle(i, side, x: m.x, y: m.y, line: line)
+        case .anchor(let line, let i): ed.layer.movePoint(i, x: m.x, y: m.y, line: line)
+        case .handle(let line, let i, let side): ed.layer.moveHandle(i, side, x: m.x, y: m.y, line: line)
         }
-        ed.design.attachTrim()
+        ed.layer.attachTrim()
       }
       .onEnded { v in
         let usedFit = dragFit ?? fit
@@ -296,23 +337,23 @@ struct ProfileCanvas: View {
         if isDouble {
           switch hit {
           case .anchor(let line, let i):
-            if i > 0 && i < ed.design.anchors(line).count - 1 {
-              ed.design.setPointMode(i, ed.design.pointMode(i, line: line) == .smooth ? .sharp : .smooth, line: line)
+            if i > 0 && i < ed.layer.anchors(line).count - 1 {
+              ed.layer.setPointMode(i, ed.layer.pointMode(i, line: line) == .smooth ? .sharp : .smooth, line: line)
               onCommit()
             }
           case .handle: break
           case nil:
             let m = toModel(v.location, usedFit), tol = 16 / (usedFit.s * ed.k)
-            if let i = ed.design.addTrimPoint(atX: abs(m.x), y: m.y, tolerance: tol) {
+            if let i = ed.layer.addTrimPoint(atX: abs(m.x), y: m.y, tolerance: tol) {
               ed.select(.trim, i)
               onCommit()
-            } else if let i = ed.design.addPoint(atX: abs(m.x), y: m.y, tolerance: tol) {
+            } else if let i = ed.layer.addPoint(atX: abs(m.x), y: m.y, tolerance: tol) {
               ed.select(.wall, i)
               onCommit()
             }
           }
         } else if hit == nil {
-          ed.select(.wall, -1)
+          if !pickLayer(at: v.location, usedFit) { ed.select(.wall, -1) }
         }
       }
   }

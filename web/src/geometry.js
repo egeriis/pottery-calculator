@@ -8,6 +8,7 @@
 
 export const MAX_WALL_POINTS = 5;
 export const MAX_TRIM_POINTS = 5;
+export const MAX_LAYERS = 8;
 export const ML_PER_FLOZ = 29.5735;
 export const G_PER_LB = 453.592;
 export const DESIGN_KEYS = ['shrink', 'wall', 'floor', 'fill', 'density', 'trim'];
@@ -36,34 +37,97 @@ function cleanAnchors(list, max) {
   return pts;
 }
 
-// Accepts a .pot.json object (or anything shaped like a design) and returns a clean
-// design { name, shrink, wall, floor, fill, density, trim, pts[, trimPts, trimOff] }, or null.
+// One pot from a file: { name, shrink, wall, floor, fill, density, trim, pts[, trimPts, trimOff, hidden] },
+// or null. `name` is the layer's own name ('' for none, shown as "Layer 1" and so on).
 // trimPts, the optional trim outline, is left out when there isn't one. trimOff: true keeps
 // a drawn outline while it's switched off, so switching it back on brings it back.
-export function sanitize(o) {
+export function sanitizeLayer(o) {
   if (!o || !Array.isArray(o.pts) || o.pts.length < 2) return null;
   const s = { ...clone(DEFAULT_DESIGN), ...o };
   s.pts = cleanAnchors(o.pts, MAX_WALL_POINTS + 2);
   if (!s.pts) return null;
   for (const k of DESIGN_KEYS) s[k] = isFinite(+s[k]) ? +s[k] : DEFAULT_DESIGN[k];
-  const out = { name: typeof s.name === 'string' && s.name ? s.name : DEFAULT_DESIGN.name, pts: s.pts };
+  const out = { name: typeof o.name === 'string' ? o.name : '', pts: s.pts };
   for (const k of DESIGN_KEYS) out[k] = s[k];
   const trimPts = Array.isArray(o.trimPts) && o.trimPts.length >= 2 ? cleanAnchors(o.trimPts, MAX_TRIM_POINTS) : null;
   if (trimPts) out.trimPts = trimPts;
   if (trimPts && o.trimOff === true) out.trimOff = true;
+  if (o.hidden === true) out.hidden = true;
   return out;
 }
 
-// The shared design format: what .pot.json files hold, and what the database stores
-// in designs.data (without the name, which has its own column there).
-export function toPotFile(design) {
-  const { name, shrink, wall, floor, fill, density, trim, pts, trimPts } = design;
-  const f = { app: 'pottery-planner', version: 2, units: 'fired cm', name, shrink, wall, floor, fill, density, trim, pts };
+// Accepts a .pot.json object (or anything shaped like a design) and returns a clean
+// design { name, layers: [layer, …] }, or null. A design has one or more layers, each a
+// pot of its own drawn in the same view. Files from before layers existed (version 2)
+// are one pot at the top level and become a single layer.
+export function sanitize(o) {
+  if (!o || typeof o !== 'object') return null;
+  let layers = Array.isArray(o.layers) ? o.layers.slice(0, MAX_LAYERS).map(sanitizeLayer).filter(Boolean) : [];
+  if (!layers.length) {
+    const only = sanitizeLayer(o);
+    if (!only) return null;
+    only.name = ''; delete only.hidden;
+    layers = [only];
+  }
+  return { name: typeof o.name === 'string' && o.name ? o.name : DEFAULT_DESIGN.name, layers };
+}
+
+// A layer's name as shown: its own, or "Layer 2" and so on.
+export const layerName = (layer, i) => (layer.name && layer.name.trim()) || `Layer ${i + 1}`;
+
+// One pot's fields as stored, without empty optional keys.
+function layerFields(l) {
+  const { shrink, wall, floor, fill, density, trim, pts, trimPts } = l;
+  const f = { shrink, wall, floor, fill, density, trim, pts };
   if (Array.isArray(trimPts) && trimPts.length >= 2) {
     f.trimPts = trimPts;
-    if (design.trimOff) f.trimOff = true;
+    if (l.trimOff) f.trimOff = true;
   }
   return f;
+}
+
+// True when a design needs the layers list in its file: more than one layer, or a single
+// layer that has been named or hidden. Otherwise it's saved exactly as before layers.
+export const needsLayers = d => d.layers.length > 1 || !!d.layers[0].name || !!d.layers[0].hidden;
+
+// The shared design format: what .pot.json files hold, and what the database stores
+// in designs.data (without the name, which has its own column there). The first layer is
+// always at the top level too, as in version 2, so older app versions still open the
+// design (they see the first layer only).
+export function toPotFile(design) {
+  const d = design.layers ? design : sanitize(design);
+  const f = { app: 'pottery-planner', version: 2, units: 'fired cm', name: d.name, ...layerFields(d.layers[0]) };
+  if (needsLayers(d)) {
+    f.version = 3;
+    f.layers = d.layers.map(l => {
+      const o = {};
+      if (l.name) o.name = l.name;
+      if (l.hidden) o.hidden = true;
+      return { ...o, ...layerFields(l) };
+    });
+  }
+  return f;
+}
+
+// A new layer to go with `from`: the same clay and walls, three quarters the size.
+export function newLayer(from) {
+  const l = clone(from);
+  const f = 0.75;
+  for (const p of l.pts) { p.x *= f; p.y *= f; p.hin.dx *= f; p.hin.dy *= f; p.hout.dx *= f; p.hout.dy *= f; }
+  l.pts[0].x = Math.max(0.3, l.pts[0].x);
+  l.name = '';
+  delete l.trimPts; delete l.trimOff; delete l.hidden;
+  return l;
+}
+
+// Every layer's results, and the clay they need together.
+export function designTotals(d) {
+  const layers = d.layers.map(l => { const r = compute(l); return { r, clay: rawClay(l, r) }; });
+  return {
+    layers,
+    capacity: layers.reduce((a, x) => a + x.r.brimVol, 0),
+    clay: layers.reduce((a, x) => a + x.clay.total, 0),
+  };
 }
 
 // ---------- geometry ----------

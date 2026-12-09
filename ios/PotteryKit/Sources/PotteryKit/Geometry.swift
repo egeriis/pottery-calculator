@@ -209,7 +209,7 @@ public enum Geometry {
 
   /// Up the trim outline, onto the wall where it ends, down the wall to the base corner,
   /// and back along the base line.
-  public static func trimLoop(_ s: Design, _ outer: [P]) -> [P] {
+  public static func trimLoop(_ s: PotLayer, _ outer: [P]) -> [P] {
     guard s.hasTrimOutline else { return [] }
     let t = sampleOuter(s.trimPts, per: 24)
     let j = nearestOnProfile(outer, t[t.count - 1])
@@ -217,7 +217,7 @@ public enum Geometry {
   }
 
   /// A starting trim outline: a wider, thicker foot that rises to meet the wall a third of the way up.
-  public static func defaultTrimOutline(_ s: Design) -> [Anchor] {
+  public static func defaultTrimOutline(_ s: PotLayer) -> [Anchor] {
     let outer = sampleOuter(s.pts)
     var H = 0.0
     for p in outer { H = max(H, p.y) }
@@ -227,14 +227,14 @@ public enum Geometry {
     return withAutoHandles([(sx, 0), (max(sx, join.x) + 0.3, join.y * 0.5), (join.x, join.y)])
   }
 
-  static func addTrim(_ s: Design, _ res: inout Results) {
+  static func addTrim(_ s: PotLayer, _ res: inout Results) {
     res.trimLoop = trimLoop(s, res.outer)
     res.trimVol = res.trimLoop.isEmpty ? 0 : max(0, signedLoopVolume(res.trimLoop))
   }
 
   // The profile can go anywhere: the rim may sit below the shoulder or reach the axis to close
   // the form. Capacity is the cavity below the rim's inner edge (or all of it, when closed).
-  public static func compute(_ s: Design) -> Results {
+  public static func compute(_ s: PotLayer) -> Results {
     var res = Results()
     let outer = sampleOuter(s.pts)
     var H = 0.0
@@ -288,7 +288,7 @@ public enum Geometry {
   }
 
   /// 1 / (1 − shrinkage): multiply fired sizes by this to get thrown sizes.
-  public static func shrinkFactor(_ s: Design) -> Double { 1 / (1 - min(s.shrink, 60) / 100) }
+  public static func shrinkFactor(_ s: PotLayer) -> Double { 1 / (1 - min(s.shrink, 60) / 100) }
 
   public static func maxHeight(_ pts: [Anchor]) -> Double {
     var m = 0.0
@@ -305,11 +305,23 @@ public enum Geometry {
   /// Raw clay in grams: in the pot, trimmed away, and the total; and the wet clay volume in cm³.
   /// With a trim outline the trimmings are the clay it encloses and the percentage is ignored;
   /// without one, the trimming allowance percentage is added instead.
-  public static func rawClay(_ s: Design, _ r: Results) -> (inPot: Double, trimmed: Double, total: Double, fromOutline: Bool, wetVolume: Double) {
+  public static func rawClay(_ s: PotLayer, _ r: Results) -> (inPot: Double, trimmed: Double, total: Double, fromOutline: Bool, wetVolume: Double) {
     let k3 = pow(shrinkFactor(s), 3)
     let wet = r.clay * k3 * s.density
     let fromOutline = s.hasTrimOutline
     let trimmed = fromOutline ? r.trimVol * k3 * s.density : wet * s.trim / 100
     return (wet, trimmed, wet + trimmed, fromOutline, r.clay * k3)
+  }
+}
+
+extension Design {
+  /// Every layer's results and raw clay (g), and the capacity (ml) and clay they add up to.
+  /// Matches designTotals() on the website.
+  public func totals() -> (layers: [(r: Results, clay: Double)], capacity: Double, clay: Double) {
+    let each = layers.map { l -> (r: Results, clay: Double) in
+      let r = Geometry.compute(l)
+      return (r, Geometry.rawClay(l, r).total)
+    }
+    return (each, each.reduce(0) { $0 + $1.r.brimVol }, each.reduce(0) { $0 + $1.clay })
   }
 }

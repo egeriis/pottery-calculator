@@ -21,6 +21,33 @@ format. It starts on the base line outside the base corner and ends on the outer
 between it and the wall is the trimmings, so raw clay = clay in the pot + that clay, and the
 `trim` percentage is ignored while an outline exists. Designs without one leave the key out.
 
+### Layers (version 3)
+
+A design can hold several pots drawn in the same view, called layers. Each layer is a full pot
+with its own profile, walls, clay settings and trim outline, so each has its own capacity,
+clay weight and sizes. A version 3 file lists them in `layers`:
+
+```json
+{
+  "app": "pottery-planner", "version": 3, "units": "fired cm", "name": "Nesting bowls",
+  "shrink": 12, "wall": 0.55, "...": "the first layer, repeated here",
+  "layers": [
+    { "shrink": 12, "wall": 0.55, "floor": 0.7, "fill": 1.0, "density": 1.9, "trim": 60, "pts": [] },
+    { "name": "Small", "hidden": true, "shrink": 12, "wall": 0.45, "floor": 0.7, "fill": 1.0, "density": 1.9, "trim": 60, "pts": [] }
+  ]
+}
+```
+
+- A layer's `name` is optional; without one it shows as "Layer 1", "Layer 2" and so on.
+  `hidden: true` means it isn't drawn unless it's the selected layer.
+- The first layer is always repeated at the top level, exactly as in version 2, so an older
+  app version still opens the design (it sees and edits only the first layer).
+- A design with one unnamed, visible layer is saved as version 2 with no `layers` list, so
+  existing designs are stored exactly as before until someone adds a layer.
+- Reading: a valid `layers` list wins; broken layers in it are dropped; with no usable layers
+  the top level is read as a single layer. `shared/fixtures/geometry.json` has example files
+  under `files` that both apps must read the same way.
+
 ## The database
 
 `supabase/migrations/…_designs.sql` creates one table, `designs`:

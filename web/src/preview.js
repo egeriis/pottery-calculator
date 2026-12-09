@@ -1,15 +1,22 @@
-// A small picture of a design's fired cross-section, for the library.
-import { compute } from './geometry.js';
+// A small picture of a design's fired cross-section, for the library: every shown layer,
+// the first in clay with its water, the others outlined in their layer colour.
+import { designTotals } from './geometry.js';
+import { layerColor } from './colors.js';
 
-export function previewSvg(design, r = compute(design)) {
-  const chain = r.ok ? r.clayChain : r.outer;
-  const R = Math.max(r.maxR, 0.1), H = Math.max(r.H, 0.1);
+export function previewSvg(design, totals = designTotals(design)) {
+  const shown = totals.layers.map((x, i) => ({ ...x, i, l: design.layers[i] })).filter(x => !x.l.hidden || x.i === 0);
+  let R = 0.1, H = 0.1;
+  for (const { r } of shown) { R = Math.max(R, r.maxR); H = Math.max(H, r.H); }
   const pad = 0.08 * Math.max(2 * R, H);
   const vb = `${(-R - pad).toFixed(3)} ${(-H - pad).toFixed(3)} ${(2 * R + 2 * pad).toFixed(3)} ${(H + 2 * pad).toFixed(3)}`;
   const pt = (x, y) => `${x.toFixed(3)},${(-y).toFixed(3)}`;
   const mirrored = c => 'M' + c.map(p => pt(p.x, p.y)).join('L') + 'L' + c.slice().reverse().map(p => pt(-p.x, p.y)).join('L') + 'Z';
   const sw = (0.012 * Math.max(2 * R, H)).toFixed(3);
-  const water = r.ok && r.cavFill.length > 1 && r.fillLevel > design.floor
-    ? `<path d="${mirrored(r.cavFill)}" fill="var(--water-fill)"/>` : '';
-  return `<svg viewBox="${vb}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${water}<path d="${mirrored(chain)}" fill="var(--clay-fill)" stroke="${r.ok ? 'var(--clay)' : 'var(--warn)'}" stroke-width="${sw}" stroke-linejoin="round"/></svg>`;
+  const body = shown.map(({ r, i, l }) => {
+    const chain = r.ok ? r.clayChain : r.outer;
+    if (i > 0) return `<path d="${mirrored(chain)}" fill="${layerColor(i)}" fill-opacity=".15" stroke="${layerColor(i)}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+    const water = r.ok && r.cavFill.length > 1 && r.fillLevel > l.floor ? `<path d="${mirrored(r.cavFill)}" fill="var(--water-fill)"/>` : '';
+    return `${water}<path d="${mirrored(chain)}" fill="var(--clay-fill)" stroke="${r.ok ? 'var(--clay)' : 'var(--warn)'}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+  });
+  return `<svg viewBox="${vb}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${body.join('')}</svg>`;
 }

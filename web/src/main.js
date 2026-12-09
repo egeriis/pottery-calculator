@@ -1,5 +1,5 @@
 import './style.css';
-import { sanitize, compute, rawClay } from './geometry.js';
+import { sanitize, compute, designTotals } from './geometry.js';
 import { previewSvg } from './preview.js';
 import { createEditor } from './editor.js';
 import { createLibrary } from './library.js';
@@ -59,7 +59,7 @@ library.subscribe(origin => {
   else if (JSON.stringify(d) !== JSON.stringify(stripPrefs(editor.design()))) editor.load(d, { keepSelection: true });
   renderLibrary();
 });
-const stripPrefs = ({ view, volUnit, wUnit, ...d }) => sanitize(d);
+const stripPrefs = d => sanitize(d);
 
 if (sync) {
   addEventListener('focus', () => sync.syncNow());
@@ -86,8 +86,11 @@ $('libNew').addEventListener('click', () => { open(library.create()); sync?.sche
 function details(rec) {
   const d = sanitize({ ...rec.data, name: rec.name });
   if (!d) return { svg: '', text: '' };
-  const r = compute(d);
-  return { svg: previewSvg(d, r), text: `${Math.round(r.brimVol)} ml · ${Math.round(rawClay(d, r).total)} g clay` };
+  const t = designTotals(d);
+  const text = d.layers.length > 1
+    ? `${d.layers.length} layers · ${Math.round(t.clay).toLocaleString()} g clay`
+    : `${Math.round(t.capacity)} ml · ${Math.round(t.clay)} g clay`;
+  return { svg: previewSvg(d, t), text };
 }
 
 function renderLibrary() {

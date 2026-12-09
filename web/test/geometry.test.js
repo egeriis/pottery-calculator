@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { compute, sanitize } from '../src/geometry.js';
-import { cases, results } from '../../scripts/make-fixtures.mjs';
+import { compute, sanitizeLayer } from '../src/geometry.js';
+import { cases, results, files, fileResults } from '../../scripts/make-fixtures.mjs';
 
 // Load the geometry functions from the original single-file app, unchanged, so the
 // web app is checked against the calculator Ronni already trusts.
@@ -25,7 +25,7 @@ test('matches the original calculator', () => {
   const orig = originalCompute();
   // free-form profiles (rim below the shoulder, closed forms) weren't possible in the original
   for (const c of cases.filter(c => !c.freeForm)) {
-    const a = compute(sanitize(c.design));
+    const a = compute(sanitizeLayer(c.design));
     const b = orig.compute(orig.sanitize(c.design));
     for (const k of ['ok', 'H', 'maxR', 'depth', 'brimVol', 'fillVol', 'clay', 'inRimR', 'inMaxR', 'inFloorR']) {
       assert.equal(a[k], b[k], `${c.label}: ${k}`);
@@ -37,6 +37,8 @@ test('shared fixtures are up to date', () => {
   const fx = JSON.parse(readFileSync(new URL('../../shared/fixtures/geometry.json', import.meta.url), 'utf8'));
   assert.equal(fx.cases.length, cases.length);
   fx.cases.forEach((c, i) => assert.deepEqual(c.expected, results(cases[i].design), c.label));
+  assert.equal(fx.files.length, files.length);
+  fx.files.forEach((f, i) => assert.deepEqual(f.expected, fileResults(files[i].file), f.label));
 });
 
 test('default mug numbers', () => {
@@ -63,14 +65,14 @@ test('trim outline replaces the trimming percentage', async () => {
   assert.ok(Math.abs(g.rawClay(d).total - c.total) < 1e-9);
 
   // the outline survives the file format and the end stays on the wall
-  const back = g.sanitize(JSON.parse(JSON.stringify(g.toPotFile(d))));
+  const back = g.sanitize(JSON.parse(JSON.stringify(g.toPotFile(d)))).layers[0];
   assert.deepEqual(back.trimPts, d.trimPts);
   const end = d.trimPts[d.trimPts.length - 1], q = g.nearestOnProfile(g.sampleOuter(d.pts), end);
   assert.ok(q.d < 1e-9);
-  assert.equal(g.sanitize(g.toPotFile(g.clone(g.DEFAULT_DESIGN))).trimPts, undefined);
+  assert.equal(g.sanitize(g.toPotFile(g.clone(g.DEFAULT_DESIGN))).layers[0].trimPts, undefined);
 
   // switched off: kept in the file, but the percentage counts again
-  const off = g.sanitize(JSON.parse(JSON.stringify(g.toPotFile({ ...d, trimOff: true }))));
+  const off = g.sanitize(JSON.parse(JSON.stringify(g.toPotFile({ ...d, trimOff: true })))).layers[0];
   assert.equal(off.trimOff, true);
   assert.deepEqual(off.trimPts, d.trimPts);
   assert.equal(g.hasTrimOutline(off), false);
@@ -81,4 +83,54 @@ test('trim outline replaces the trimming percentage', async () => {
   d.trimPts = g.withAutoHandles([{ x: 3.9, y: 0 }, { x: 3.0, y: 1 }, { x: 4.4, y: 3 }]);
   d.trimPts[0].x = 3.8;
   assert.equal(g.compute(d).trimVol, 0);
+});
+
+test('layers: old designs become one layer and save exactly as before', async () => {
+  const g = await import('../src/geometry.js');
+  const v2 = g.toPotFile(g.clone(g.DEFAULT_DESIGN));
+  const d = g.sanitize(v2);
+  assert.equal(d.name, 'Untitled pot');
+  assert.equal(d.layers.length, 1);
+  assert.equal(d.layers[0].name, '');
+  assert.equal(g.layerName(d.layers[0], 0), 'Layer 1');
+  // one unnamed layer: the file is version 2 with no layers list, as before
+  const again = g.toPotFile(d);
+  assert.equal(again.version, 2);
+  assert.equal(again.layers, undefined);
+  assert.deepEqual(again, v2);
+});
+
+test('layers: each layer keeps its own pot and survives the file format', async () => {
+  const g = await import('../src/geometry.js');
+  const d = g.sanitize(g.clone(g.DEFAULT_DESIGN));
+  d.name = 'Nesting bowls';
+  const small = g.newLayer(d.layers[0]);
+  small.name = 'Small'; small.wall = 0.4; small.trimPts = g.defaultTrimOutline(small); g.attachTrim(small);
+  const hidden = { ...g.newLayer(small), hidden: true, shrink: 8 };
+  d.layers.push(small, hidden);
+
+  const f = JSON.parse(JSON.stringify(g.toPotFile(d)));
+  assert.equal(f.version, 3);
+  assert.equal(f.layers.length, 3);
+  assert.equal(f.layers[0].name, undefined);
+  assert.equal(f.layers[1].name, 'Small');
+  assert.equal(f.layers[2].hidden, true);
+  // the first layer is mirrored at the top level for older app versions
+  assert.deepEqual(f.pts, d.layers[0].pts);
+  assert.equal(f.wall, d.layers[0].wall);
+
+  const back = g.sanitize(f);
+  assert.equal(back.name, 'Nesting bowls');
+  assert.deepEqual(back.layers, d.layers);
+  // calculations are per layer
+  const t = g.designTotals(back);
+  assert.ok(t.layers[1].r.brimVol < t.layers[0].r.brimVol);
+  assert.ok(Math.abs(t.layers[1].r.brimVol - t.layers[0].r.brimVol * 0.75 ** 3) > 0); // own wall, not a scaled copy
+  assert.ok(t.layers[1].clay.fromOutline);
+  assert.ok(Math.abs(t.clay - t.layers.reduce((a, x) => a + x.clay.total, 0)) < 1e-9);
+
+  // a broken layer is dropped, not the design; no usable layers falls back to the top level
+  assert.equal(g.sanitize({ ...f, layers: [f.layers[0], { pts: [] }] }).layers.length, 1);
+  assert.equal(g.sanitize({ ...f, layers: [] }).layers.length, 1);
+  assert.equal(g.sanitize({ layers: [{ pts: [] }] }), null);
 });

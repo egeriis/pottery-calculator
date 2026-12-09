@@ -1,10 +1,11 @@
 // The design library, kept in localStorage so it works signed out and offline.
 // Each record: { id, name, data, updatedAt, deletedAt, dirty }
-//   data      the design without its name: { app, version, units, shrink, wall, floor, fill, density, trim, pts[, trimPts] }
+//   data      the design without its name, as toPotFile() writes it (version 2 for one pot,
+//             version 3 with a layers list for several)
 //   updatedAt ISO time of the last edit on any device; the newest edit wins a conflict
 //   deletedAt ISO time it was deleted (kept as a tombstone so the delete syncs), or null
 //   dirty     true while the change still has to be uploaded
-import { DEFAULT_DESIGN, clone, sanitize, toPotFile } from './geometry.js';
+import { DEFAULT_DESIGN, sanitize, toPotFile } from './geometry.js';
 import { parseTs } from './time.js';
 
 const KEY = 'pottery-library-v1';
@@ -56,7 +57,7 @@ export function createLibrary() {
   }
 
   function create(design = DEFAULT_DESIGN) {
-    const s = sanitize(design) || clone(DEFAULT_DESIGN);
+    const s = sanitize(design) || sanitize(DEFAULT_DESIGN);
     const rec = { id: uuid(), name: s.name, data: toData(s), updatedAt: stamp(), deletedAt: null, dirty: true };
     db.designs.push(rec);
     write();

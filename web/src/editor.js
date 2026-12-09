@@ -1,17 +1,23 @@
 // The profile editor: canvas, form fields and results panel for one design.
-// Adapted from the original single-file Pottery Planner. The editor works on `state`,
-// which is the open design (fired cm) plus this device's display preferences.
+// Adapted from the original single-file Pottery Planner. A design is a list of layers,
+// each a pot of its own drawn in the same view. The editor works on `state`, the selected
+// layer of `doc` (fired cm); `prefs` are this device's display preferences.
 import {
-  MAX_WALL_POINTS, MAX_TRIM_POINTS, ML_PER_FLOZ, G_PER_LB, DEFAULT_DESIGN, clone, sanitize, compute as computeDesign,
+  MAX_WALL_POINTS, MAX_TRIM_POINTS, MAX_LAYERS, ML_PER_FLOZ, G_PER_LB, DEFAULT_DESIGN, clone, sanitize, compute as computeDesign,
   hlen, autoHandle, segCtrl, bez, sampleOuter, maxRadius, scaleX, rawClay,
-  hasTrimOutline, attachTrim, defaultTrimOutline, nearestOnProfile,
+  hasTrimOutline, attachTrim, defaultTrimOutline, nearestOnProfile, layerName, newLayer,
 } from './geometry.js';
+
+import { layerColor } from './colors.js';
 
 const PREFS_KEY = 'pottery-prefs-v1';
 const PREF_DEFAULTS = { view: 'fired', volUnit: 'ml', wUnit: 'g' };
 
 export function createEditor({ onChange }) {
-let state = { ...clone(DEFAULT_DESIGN), ...loadPrefs() };
+let doc = sanitize(DEFAULT_DESIGN), active = 0;
+let state = doc.layers[0];
+const prefs = loadPrefs();
+let renamingLayer = -1;
 // selected is an index into state[selLine]: 'pts' (the wall) or 'trimPts' (the trim outline)
 let dragging = null, selected = -1, selLine = 'pts', fit = null;
 let editing = !isMobile();
@@ -25,16 +31,50 @@ function loadPrefs() {
   catch { return { ...PREF_DEFAULTS }; }
 }
 function savePrefs() {
-  const { view, volUnit, wUnit } = state;
+  const { view, volUnit, wUnit } = prefs;
   try { localStorage.setItem(PREFS_KEY, JSON.stringify({ view, volUnit, wUnit })); } catch {}
 }
 // Called after every edit; the library stores the design and schedules a sync.
 function persist() {
   attachTrim(state);
-  const { name, shrink, wall, floor, fill, density, trim, pts, trimPts, trimOff } = state;
-  const d = { name, shrink, wall, floor, fill, density, trim, pts };
-  if (trimPts?.length >= 2) { d.trimPts = trimPts; if (trimOff) d.trimOff = true; }
-  onChange(clone(d));
+  onChange(clone(doc));
+}
+
+// ---------- layers ----------
+
+// Results for layers other than the selected one, kept until the layer changes.
+const layerCache = new WeakMap();
+function computeLayer(l) {
+  const key = JSON.stringify(l), c = layerCache.get(l);
+  if (c && c.key === key) return c.r;
+  const r = computeDesign(l);
+  layerCache.set(l, { key, r });
+  return r;
+}
+function setActive(i) {
+  if (i < 0 || i >= doc.layers.length || i === active) return;
+  active = i; state = doc.layers[i]; select('pts', -1);
+}
+function addLayer() {
+  if (doc.layers.length >= MAX_LAYERS) return;
+  doc.layers.push(newLayer(state));
+  setActive(doc.layers.length - 1);
+}
+function removeLayer(i) {
+  if (doc.layers.length <= 1) return;
+  doc.layers.splice(i, 1);
+  active = Math.min(i <= active ? Math.max(0, active - 1) : active, doc.layers.length - 1);
+  state = doc.layers[active]; select('pts', -1);
+}
+// Hidden layers aren't drawn unless selected. Hiding the selected one moves to the next shown.
+function toggleHidden(i) {
+  const l = doc.layers[i];
+  if (l.hidden) { delete l.hidden; return; }
+  l.hidden = true;
+  if (i === active) {
+    const next = doc.layers.findIndex((x, j) => j !== i && !x.hidden);
+    if (next >= 0) setActive(next);
+  }
 }
 const line = (which = selLine) => (which === 'trimPts' ? (hasTrimOutline(state) ? state.trimPts : []) : state.pts);
 const maxPoints = which => which === 'trimPts' ? MAX_TRIM_POINTS : MAX_WALL_POINTS + 2;
@@ -44,8 +84,8 @@ const compute = (s = state) => computeDesign(s);
 // ---------- shape edits (fired cm) ----------
 
 const shrinkK = () => 1 / (1 - Math.min(state.shrink, 60) / 100);
-const kPrimary = () => state.view === 'fired' ? 1 : shrinkK();
-const kGhost = () => state.view === 'fired' ? shrinkK() : 1;
+const kPrimary = () => prefs.view === 'fired' ? 1 : shrinkK();
+const kGhost = () => prefs.view === 'fired' ? shrinkK() : 1;
 
 function maxHeight(pts) { let m = 0; for (const p of sampleOuter(pts, 24)) m = Math.max(m, p.y); return m; }
 function setHeight(h) {
@@ -206,8 +246,8 @@ function toggleTrimOutline() {
 // ---------- formatting ----------
 
 const fx = (v, d = 1) => (Math.round(v * 10 ** d) / 10 ** d).toFixed(d);
-const vol = ml => state.volUnit === 'ml' ? `${Math.round(ml).toLocaleString()} ml` : `${fx(ml / ML_PER_FLOZ, 1)} fl oz`;
-const wt = g => state.wUnit === 'g' ? `${Math.round(g).toLocaleString()} g` : `${fx(g / G_PER_LB, 2)} lbs`;
+const vol = ml => prefs.volUnit === 'ml' ? `${Math.round(ml).toLocaleString()} ml` : `${fx(ml / ML_PER_FLOZ, 1)} fl oz`;
+const wt = g => prefs.wUnit === 'g' ? `${Math.round(g).toLocaleString()} g` : `${fx(g / G_PER_LB, 2)} lbs`;
 
 // ---------- rendering ----------
 
@@ -227,9 +267,13 @@ function render() {
   if (!w || !h) { renderPanel(r); return; }
   const pts = state.pts;
 
+  // the other layers that are shown, drawn behind the selected one
+  const others = doc.layers.map((l, i) => (i === active || l.hidden ? null : { i, l, r: computeLayer(l) })).filter(Boolean);
+
   if (!dragging || !fit) {
     let R = r.maxR, Ht = r.H;
     for (const p of [...pts, ...line('trimPts')]) for (const hd of [p.hin, p.hout]) { R = Math.max(R, p.x, p.x + hd.dx); Ht = Math.max(Ht, p.y + hd.dy); }
+    for (const o of others) { R = Math.max(R, o.r.maxR); Ht = Math.max(Ht, o.r.H); }
     R *= kT; Ht *= kT;
     const padX = 84, padT = 44, padB = 44;
     const s = Math.min((w - 2 * padX) / (2 * R), (h - padT - padB) / Ht);
@@ -245,6 +289,9 @@ function render() {
   pat.append(el('line', { x1: 0, y1: 0, x2: 0, y2: 7, stroke: 'var(--clay)', 'stroke-width': 1.3 }));
   defs.append(pat); svg.append(defs);
   svg.classList.toggle('locked', !editing);
+  // the selected layer is drawn in its own colour
+  const ac = layerColor(active);
+  svg.style.cssText = active ? `--clay: ${ac}; --clay-fill: color-mix(in srgb, ${ac} 34%, var(--bg)); --accent: ${ac};` : '';
 
   // grid, 1 cm in the displayed scale
   const g = el('g');
@@ -257,6 +304,16 @@ function render() {
   const P = (p, k) => `${X(p.x * k).toFixed(2)},${Y(p.y * k).toFixed(2)}`;
   const Pm = (p, k) => `${X(-p.x * k).toFixed(2)},${Y(p.y * k).toFixed(2)}`;
   const mirrored = (chain, k) => 'M' + chain.map(p => P(p, k)).join('L') + 'L' + chain.slice().reverse().map(p => Pm(p, k)).join('L') + 'Z';
+
+  // other layers: a light section in their colour, named at the rim; click one to select it
+  for (const o of others) {
+    const col = layerColor(o.i), chain = o.r.ok ? o.r.clayChain : o.r.outer;
+    const g2 = el('g', { 'data-layer': o.i, style: 'cursor:pointer' });
+    g2.append(el('path', { d: mirrored(chain, kp), fill: col, 'fill-opacity': .13, stroke: col, 'stroke-width': 1.5, 'stroke-linejoin': 'round', opacity: .85 }));
+    const rim = o.l.pts[o.l.pts.length - 1];
+    g2.append(label(X(Math.max(rim.x, 0.3) * kp) + 6, Y(rim.y * kp) - 6, layerName(o.l, o.i), 'start', col));
+    svg.append(g2);
+  }
 
   // water to the fill line
   if (r.ok && r.cavFill.length > 1 && r.fillLevel > state.floor) {
@@ -369,16 +426,17 @@ function render() {
 
 function renderPanel(r) {
   const kT = shrinkK(), kp = kPrimary();
-  const fired = state.view === 'fired';
+  const fired = prefs.view === 'fired';
   const pts = state.pts, rim = pts[pts.length - 1], base = pts[0];
 
   $('lgPrimary').textContent = fired ? 'fired' : 'thrown';
   $('lgGhost').textContent = fired ? 'thrown' : 'fired';
   $('editingBadge').textContent = fired ? 'fired sizes' : 'thrown sizes';
-  document.querySelectorAll('.seg[data-key]').forEach(sg => sg.querySelectorAll('button').forEach(b => b.classList.toggle('on', state[sg.dataset.key] === b.dataset.v)));
+  document.querySelectorAll('.seg[data-key]').forEach(sg => sg.querySelectorAll('button').forEach(b => b.classList.toggle('on', prefs[sg.dataset.key] === b.dataset.v)));
 
   const set = (id, v) => { const e = $(id); if (document.activeElement !== e) e.value = v; };
-  set('name', state.name);
+  set('name', doc.name);
+  renderLayers(r);
   set('f-h', fx(r.H * kp));
   set('f-rim', fx(rim.x * 2 * kp));
   set('f-max', fx(r.maxR * 2 * kp));
@@ -444,7 +502,7 @@ function renderPanel(r) {
     ['Capacity', k => vol(r.brimVol * k ** 3)],
   ];
   $('results').innerHTML = `
-    <h2>Results</h2>
+    <h2>Results${doc.layers.length > 1 ? `<span class="badge layer-badge"><i style="background:${layerColor(active)}"></i>${esc(layerName(state, active))}</span>` : ''}</h2>
     <div class="big">
       <div><div class="label">Capacity, fired</div><div class="val">${vol(r.brimVol)}</div><div class="sub">${vol(r.fillVol)} to fill line</div></div>
       <div><div class="label">Raw clay</div><div class="val">${wt(clay.total)}</div><div class="sub">${clay.fromOutline ? `${wt(clay.inPot)} in the pot + ${wt(clay.trimmed)} trimmed away` : state.trim ? `${wt(clay.inPot)} in the pot + ${fx(state.trim, 0)}% trimming` : `${vol(r.clay * k3)} of wet clay`}</div></div>
@@ -458,6 +516,66 @@ function renderPanel(r) {
     ${r.warn.map(w => `<div class="warn">${w}</div>`).join('')}`;
 }
 
+const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ICON_EYE = '<svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const ICON_EYE_OFF = '<svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><path d="M4 4l16 16"/></svg>';
+const ICON_PEN = '<svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/></svg>';
+const ICON_X = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+
+// The layers card: every layer with its own capacity and clay, and the clay for all of them.
+function renderLayers(r) {
+  if (renamingLayer >= 0 && $('layerList').querySelector('[data-layer-name]')) return; // don't rebuild under the cursor
+  const many = doc.layers.length > 1;
+  let clayAll = 0, volAll = 0;
+  $('layerList').innerHTML = doc.layers.map((l, i) => {
+    const lr = i === active ? r : computeLayer(l), c = rawClay(l, lr);
+    clayAll += c.total; volAll += lr.brimVol;
+    const nm = renamingLayer === i
+      ? `<input class="layer-rename" data-layer-name="${i}" value="${esc(l.name || '')}" placeholder="${esc(layerName(l, i))}" aria-label="Layer name">`
+      : `<span class="lname">${esc(layerName(l, i))}</span>`;
+    return `<li class="layer${i === active ? ' on' : ''}${l.hidden ? ' off' : ''}">
+      <button class="layer-pick" data-pick="${i}" aria-pressed="${i === active}"><i class="sw" style="background:${layerColor(i)}"></i>${nm}<span class="lmeta">${vol(lr.brimVol)} · ${wt(c.total)}</span></button>
+      <button class="icon-btn sm" data-eye="${i}" title="${l.hidden ? 'Show this layer' : 'Hide this layer'}" aria-label="${l.hidden ? 'Show' : 'Hide'} ${esc(layerName(l, i))}">${l.hidden ? ICON_EYE_OFF : ICON_EYE}</button>
+      <button class="icon-btn sm" data-ren="${i}" title="Rename" aria-label="Rename ${esc(layerName(l, i))}">${ICON_PEN}</button>
+      ${many ? `<button class="icon-btn sm" data-del="${i}" title="Delete this layer" aria-label="Delete ${esc(layerName(l, i))}">${ICON_X}</button>` : ''}
+    </li>`;
+  }).join('');
+  $('addLayer').disabled = doc.layers.length >= MAX_LAYERS;
+  $('layersTotal').hidden = !many;
+  $('layersTotal').innerHTML = many ? `All ${doc.layers.length} layers: <b>${wt(clayAll)}</b> raw clay · ${vol(volAll)} capacity` : '';
+  const inp = $('layerList').querySelector('[data-layer-name]');
+  if (inp) { inp.focus(); inp.select(); }
+}
+function finishLayerRename(inp, save) {
+  const i = +inp.dataset.layerName;
+  renamingLayer = -1;
+  if (save && doc.layers[i]) { doc.layers[i].name = inp.value.trim(); persist(); }
+  render();
+}
+$('layerList').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b || e.target.closest('[data-layer-name]')) return;
+  if (b.dataset.pick != null) { setActive(+b.dataset.pick); fit = null; render(); }
+  else if (b.dataset.eye != null) { toggleHidden(+b.dataset.eye); fit = null; render(); persist(); }
+  else if (b.dataset.ren != null) { renamingLayer = +b.dataset.ren; render(); }
+  else if (b.dataset.del != null) {
+    const i = +b.dataset.del, dlg = $('confirmDlg');
+    $('confirmTitle').textContent = `Delete “${layerName(doc.layers[i], i)}”?`;
+    $('confirmText').textContent = 'The other layers stay. This can’t be undone.';
+    dlg.returnValue = '';
+    dlg.onclose = () => { if (dlg.returnValue === 'ok') { removeLayer(i); fit = null; render(); persist(); } };
+    dlg.showModal();
+  }
+});
+$('layerList').addEventListener('keydown', e => {
+  const inp = e.target.closest('[data-layer-name]');
+  if (!inp) return;
+  if (e.key === 'Enter') finishLayerRename(inp, true);
+  if (e.key === 'Escape') { e.stopPropagation(); finishLayerRename(inp, false); }
+});
+$('layerList').addEventListener('focusout', e => { const inp = e.target.closest('[data-layer-name]'); if (inp && renamingLayer >= 0) finishLayerRename(inp, true); });
+$('addLayer').addEventListener('click', () => { addLayer(); fit = null; render(); persist(); });
+
 // ---------- interaction ----------
 
 function toModel(e) {
@@ -470,6 +588,8 @@ function toModel(e) {
 }
 
 svg.addEventListener('pointerdown', e => {
+  const lh = e.target.closest('[data-layer]');
+  if (lh && !e.target.closest('[data-i],[data-h]')) { setActive(+lh.dataset.layer); fit = null; render(); return; }
   if (!editing) return;
   const hh = e.target.closest('[data-h]'), ha = e.target.closest('[data-i]');
   if (ha) { const [which, i] = ha.dataset.i.split(','); dragging = { which, i: +i }; select(which, +i); }
@@ -510,7 +630,7 @@ document.addEventListener('keydown', e => {
 
 document.querySelectorAll('.seg[data-key]').forEach(sg => sg.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  state[sg.dataset.key] = b.dataset.v;
+  prefs[sg.dataset.key] = b.dataset.v;
   if (sg.dataset.key === 'view') fit = null;
   render(); savePrefs();
 }));
@@ -546,7 +666,7 @@ $('f-trim-preset').addEventListener('change', e => {
   state.trim = +e.target.value; render(); persist();
 });
 document.querySelectorAll('input[type=number]').forEach(i => i.addEventListener('blur', render));
-$('name').addEventListener('input', e => { state.name = e.target.value; persist(); });
+$('name').addEventListener('input', e => { doc.name = e.target.value; persist(); });
 
 $('addPt').addEventListener('click', () => { addPointInBiggestGap(); render(); persist(); });
 $('delPt').addEventListener('click', () => { removePoint(selected); render(); persist(); });
@@ -566,13 +686,16 @@ return {
     const s = sanitize(design);
     if (!s) return false;
     if (dragging) return false; // never yank a point out from under a drag
-    state = { ...s, view: state.view, volUnit: state.volUnit, wUnit: state.wUnit };
+    doc = s;
+    active = keepSelection ? Math.min(active, doc.layers.length - 1) : 0;
+    state = doc.layers[active];
+    renamingLayer = -1;
     if (!keepSelection || selected >= line().length) select('pts', -1);
     fit = null; render();
     return true;
   },
   isBusy: () => !!dragging,
-  design: () => clone(state),
+  design: () => clone(doc),
   compute,
 };
 }

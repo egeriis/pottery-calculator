@@ -100,11 +100,13 @@ struct LibraryView: View {
 
   private func row(_ rec: DesignRecord) -> some View {
     let d = rec.design
-    let r = Geometry.compute(d)
-    let clay = Geometry.rawClay(d, r)
+    let t = d.totals()
+    let summary = d.layers.count > 1
+      ? "\(d.layers.count) layers · \(Format.weight(t.clay, wUnit)) clay"
+      : "\(Format.volume(t.capacity, volUnit)) · \(Format.weight(t.clay, wUnit)) clay"
     return VStack(alignment: .leading, spacing: 3) {
       Text(rec.name).font(.headline)
-      Text("\(Format.volume(r.brimVol, volUnit)) · \(Format.weight(clay.total, wUnit)) clay")
+      Text(summary)
         .font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
       HStack(spacing: 4) {
         Text(Date(timeIntervalSince1970: TimeInterval(rec.updatedAt) / 1000).formatted(date: .abbreviated, time: .shortened))
